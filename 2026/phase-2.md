@@ -20,6 +20,10 @@
 
 > 这篇入门指南以 Windows 为例，演示如何用 Unsloth Desktop 下载并运行 Qwen 或 Inkling 的量化版本。挑模型时别只看权重能不能装进显存，还要给对话上下文留空间；与其把显存塞满，不如从较小的模型和较短的上下文开始试。
 
+- [后量子时代的网络隐私](https://blog.cloudflare.com/zh-cn/vole-mole/)
+
+> Cloudflare 从 Privacy Pass 的匿名令牌讲起，讨论网站如何在保护用户隐私的同时限制滥用。文中介绍的 MOLE 让客户端证明凭证来自受信任的签发方之一，而无需透露具体是哪一家，也讨论了后量子方案在证明大小和计算开销上的取舍。
+
 ## 行业周边
 
 - [给 AI 芯片装上「查找」功能？](https://spectrum.ieee.org/find-my-ai-chip)
