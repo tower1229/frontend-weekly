@@ -1,6 +1,8 @@
 # 前端周刊：2026-2 期
 
-[![蕨类植物的卷曲嫩叶](/img/bing/20261123.jpg "© Reza Saputra/Getty Images")](https://www.bing.com/search?q=%E6%96%90%E6%B3%A2%E9%82%A3%E5%A5%91%E6%97%A5&form=hpcapt&mkt=zh-cn&filters=HpDate:%2220261122_1600%22)
+[![苏格兰斯凯岛的奎雷因山地](/img/covers/20261130-quiraing.jpg)](https://commons.wikimedia.org/wiki/File:Quiraing,_Isle_of_Skye,_Scotland.jpg)
+
+封面：Squirrel1113，Wikimedia Commons，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。图片仅缩放。
 
 ## 技术实践
 
