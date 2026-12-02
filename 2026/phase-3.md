@@ -22,7 +22,7 @@
 
 - [AT Protocol Spaces 公测：把私有分享带进开放协议](https://atproto.com/blog/the-spaces-public-beta-is-now-live)
 
-> Spaces 让用户用现有 AT Protocol 账号在不同应用里使用私人书签、群聊或相册，数据仍存于个人数据服务器（PDS）。权限以整个空间为单位：人或应用获准进入后，就能读取其中所有数据。设计产品时，哪些内容该拆到不同空间，比单纯加一个「私密」开关更重要。
+> Spaces 让用户用现有 AT Protocol 账号在不同应用里使用私人书签、群聊或相册，数据仍存于个人数据服务器（PDS）。空间划定成员访问与同步的边界；应用还受 [OAuth 授权范围](https://atproto.com/guides/spaces-data#app-permissions)限制，可按记录类型和操作授权，例如只读当前用户自己的记录。设计产品时，先想清楚哪些内容该拆到不同空间，再按应用实际需要授权。
 
 ## 加群交流
 
