@@ -20,6 +20,10 @@
 
 ## 行业周边
 
+- [AT Protocol Spaces 公测：把私有分享带进开放协议](https://atproto.com/blog/the-spaces-public-beta-is-now-live)
+
+> Spaces 让用户用现有 AT Protocol 账号在不同应用里使用私人书签、群聊或相册，数据仍存于个人数据服务器（PDS）。权限以整个空间为单位：人或应用获准进入后，就能读取其中所有数据。设计产品时，哪些内容该拆到不同空间，比单纯加一个「私密」开关更重要。
+
 ## 加群交流
 
 添加好友，备注“加群”
