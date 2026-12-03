@@ -22,6 +22,10 @@
 
 > Kevin Mannix 借企业上云的经验说明，AI 写代码更快，瓶颈也可能转移到评审。与其按 token 用量考核，他建议先让少数团队试点，保持其他团队依赖的交付不变，观察速度、质量和新瓶颈，再决定要不要推广。
 
+- [Dan Luu 实测：哪些测试方法能帮编码 Agent？](https://danluu.com/astra-testing/)
+
+> Dan Luu 用 GPT-6 Astra 重做测试方法对照。Zstd 已难以拉开差距；换到更难的 Pandoc 后，差分测试让 Agent 更认真地检查边界，部分属性测试也做出了有用的覆盖，而强制 TDD 的那组仍落后于未指定测试方法的基线。每组只有 25 次运行，结果适合拿来选验证思路，不宜当作测试方法排行榜。
+
 ## 行业周边
 
 - [AT Protocol Spaces 公测：把私有分享带进开放协议](https://atproto.com/blog/the-spaces-public-beta-is-now-live)
