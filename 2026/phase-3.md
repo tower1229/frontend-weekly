@@ -18,6 +18,10 @@
 
 > 宝玉借 T3 Code 和 Orca 讲多 Agent 编排：怎么发现队友、怎么传消息、进程崩溃后怎么恢复派单，以及切换模型时怎么补齐上下文。比起只让两个 Agent 并行跑，这四个问题更适合拿来审查一条协作链路是否可靠。
 
+- [团队怎么引入 AI：先试点，再调整协作方式](https://cottageindustry.ai/p/ai-adoption-is-an-org-design-problem)
+
+> Kevin Mannix 借企业上云的经验说明，AI 写代码更快，瓶颈也可能转移到评审。与其按 token 用量考核，他建议先让少数团队试点，保持其他团队依赖的交付不变，观察速度、质量和新瓶颈，再决定要不要推广。
+
 ## 行业周边
 
 - [AT Protocol Spaces 公测：把私有分享带进开放协议](https://atproto.com/blog/the-spaces-public-beta-is-now-live)
