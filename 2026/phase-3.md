@@ -26,6 +26,10 @@
 
 > Dan Luu 用 GPT-6 Astra 重做测试方法对照。Zstd 已难以拉开差距；换到更难的 Pandoc 后，差分测试让 Agent 更认真地检查边界，部分属性测试也做出了有用的覆盖，而强制 TDD 的那组仍落后于未指定测试方法的基线。每组只有 25 次运行，结果适合拿来选验证思路，不宜当作测试方法排行榜。
 
+- [让 Agent 读 diff，工程师保留评审判断](https://technology.doximity.com/articles/how-i-stopped-dreading-9000-line-prs-and-remain-the-engineer)
+
+> Doximity 工程师 Edward Anderson 用评审 Skill 对照需求、设计和代码，先讲改动怎样影响系统，再把发现按证据和后果交给人判断。他也提醒，改进评审不能只记哪些意见被驳回，还要记人发现了什么、Agent 漏掉了什么。
+
 ## 行业周边
 
 - [AT Protocol Spaces 公测：把私有分享带进开放协议](https://atproto.com/blog/the-spaces-public-beta-is-now-live)
