@@ -10,7 +10,7 @@
 
 > Dan Luu 让 Agent 用 Rust 实现同一个 Zstd 压缩程序，对照了 26 种提示和 4 个测试 Skill。要求使用 TDD 后，Agent 写了约两倍的测试，却仍漏掉关键边界条件。作者翻开失败样例，检查这些测试究竟测到了什么。
 
-## 大模型选型与部署
+## 模型选用
 
 - [Gemini 4 Neon 在哪些评测上赶上了 Claude？](https://x.com/i/trending/2127137775757750628)
 
