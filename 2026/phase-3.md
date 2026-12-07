@@ -1,5 +1,9 @@
 # 前端周刊：2026-3 期
 
+[![新疆喀纳斯冬日雪景](/img/bing/20261207.jpg)](https://cn.bing.com/search?q=%E5%96%80%E7%BA%B3%E6%96%AF%E5%86%AC%E6%97%A5%E9%9B%AA%E6%99%AF&form=hpcapt&filters=HpDate%3A%2220261206_1600%22)
+
+摄影：HuanPhoto / Shutterstock。
+
 ## 技术实践
 
 - [The Shape of AI：AI 产品的交互设计模式](https://www.shapeof.ai/)
