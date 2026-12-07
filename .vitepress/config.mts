@@ -172,8 +172,8 @@ export default defineConfig({
             link: "/2021/phase-11",
           },
           {
-            text: "2021/phase-11",
-            link: "/2021/phase-11",
+            text: "2021/phase-10",
+            link: "/2021/phase-10",
           },
           {
             text: "2021/phase-9",
@@ -245,8 +245,8 @@ export default defineConfig({
             link: "/2020/phase-11",
           },
           {
-            text: "2020/phase-11",
-            link: "/2020/phase-11",
+            text: "2020/phase-10",
+            link: "/2020/phase-10",
           },
           {
             text: "2020/phase-9",
