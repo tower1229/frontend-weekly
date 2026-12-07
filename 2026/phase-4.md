@@ -6,11 +6,41 @@
 
 > 同样出现 MD5，风险取决于它在做什么。RFC 6151 区分了三种用途：数字签名依赖抗碰撞，不能用 MD5；只为发现传输错误的校验不提供安全保证；HMAC-MD5 不能照搬裸 MD5 的碰撞结论，但新协议仍应选 HMAC-SHA256 等替代方案。做安全扫描时，先辨认用途，再判风险。
 
+- [让编码 Agent 多写测试，代码就更可靠吗？](https://danluu.com/agentic-testing/)
+
+> Dan Luu 让 Agent 用 Rust 实现同一个 Zstd 压缩程序，对照了 26 种提示和 4 个测试 Skill。要求使用 TDD 后，Agent 写了约两倍的测试，却仍漏掉关键边界条件。作者翻开失败样例，检查这些测试究竟测到了什么。
+
+## 大模型选型与部署
+
+- [Gemini 4 Neon 在哪些评测上赶上了 Claude？](https://x.com/i/trending/2127137775757750628)
+
+> 这条 11 月底的热点汇总了 Gemini 4 Neon 与 Claude Opus 5.5 的综合能力、编程表现和成本数据。在当时的 Artificial Analysis 智能指数上，两者分别得到 61 分和 59 分。
+
+- [已经有了 Codex 和 Claude Code，为什么还有人留下 OpenClaw？](https://www.reddit.com/r/openclaw/comments/1y65xsh/is_openclaw_still_relevant/)
+
+> 一位用户说，如果模型供应商涨价，他只要给 Agent 换个模型，原有的日常任务就能接着跑。评论区里，这些关于迁移成本的亲身经历，解释了私人 Agent 框架在模型之外提供了什么。
+
 - [用 Strata 在消费级显卡上运行 Qwen4-35B-A3B](https://linux.do/t/topic/3304850)
 
 > 一张显卡装不下整个模型时，哪些数据值得留在显存里？作者用 Strata 部署量化版 Qwen4，拆开说明预填充和逐词生成的瓶颈，并给出在显存与系统内存之间分配专家权重的配置。文中建议从 32 GB 内存和 8 GB 独立显存起步，统一内存设备另有说明。
 
 ## 行业周边
+
+- [超市的发明：顾客是怎样开始自己挑货的？](https://www.worksinprogress.news/p/the-invention-of-the-supermarket)
+
+> 1912 年，美国蒙大拿州一家杂货商把柜台店和自选店开在隔壁。看似只是让顾客自己拿货，背后却要改造货架、标价和包装，才能让人独立完成原来由店员代劳的选择。
+
+- [为什么每月 1 欧元的邮箱做出来了，却卖不了？](https://www.jannis.io/why-i-cant-sell-you-a-eur1-email-inbox/)
+
+> 一位欧洲独立开发者已经跑通了开户和邮件收发，直到准备销售，才开始逐国核算登记与持续合规的成本。他的现有客户分布在 25 个欧盟国家，这笔账改变了他对产品可行性的判断。
+
+- [家里的灰尘，藏着多少微塑料？](https://nachrichten.idw-online.de/2026/11/24/microplastics-in-household-dust)
+
+> 研究者在荷兰乌得勒支的 105 户家庭采集灰尘，在 99.5% 的样本中检出了常用于纺织纤维的 PET。他们又把结果与窗帘材质、地毯和居住人数对照，追踪这些颗粒可能来自哪里。
+
+- [美国为什么花了 37 年才销毁库存化学武器？](https://computer.rip/2026-11-22-mass-destruction-of-weapons.html)
+
+> 从国会在 1986 年下令，到最后一批库存在 2023 年销毁，裁军经历了一代人的时间。文章从各地库存写到设施关闭，以及当地社区何时能重新使用这些土地。
 
 ## 加群交流
 
