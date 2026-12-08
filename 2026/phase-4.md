@@ -32,6 +32,10 @@
 
 > 作者用 Strata 在配有 32 GB 内存的 RTX 4060 笔记本上运行量化版 Qwen4，再用 OpenCode 做出一个 3D 赛车网页游戏。第一版地面闪烁、左右转向颠倒，第二轮按反馈修好，全程约 80 分钟，平均每秒生成 42 个 token。
 
+- [Cohere Transcribe 2：本地语音转写也能标到每个词](https://cohere.com/blog/transcribe-2)
+
+> Cohere 开放了 2B 和 450M Nano 两款语音识别模型，支持普通话等 14 种语言、自动识别语种和词级时间戳。对字幕编辑或录音检索来说，逐词标记起止时间意味着可以从转写文本直接定位到原音频；想在本机部署，可以先试体积更小的 Nano。
+
 ## 行业周边
 
 - [超市的发明：顾客是怎样开始自己挑货的？](https://www.worksinprogress.news/p/the-invention-of-the-supermarket)
