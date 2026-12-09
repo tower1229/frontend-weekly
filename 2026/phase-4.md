@@ -46,6 +46,10 @@
 
 > 作者用 Basalt 在这台机器上部署 NVFP4 量化版 Qwen4，设置了 512K 上下文，报告平均每秒生成 220 个 token。文中还列出此前使用 Strata 的结果，两次测试同时更换了模型和量化格式，速度差距无法单独归因于推理引擎。
 
+- [本地 Qwen4 能接手多少开发工作？](https://blog.klabbet.com/2026/12/07/local-llm-development-is-here/)
+
+> 作者用本地 Qwen4 和 Copilot 选出的 GPT 做同一个前后端任务。Qwen4 出方案略快，但实现用了 89 分钟、返工 10 次，GPT 则是 58 分钟、返工 4 次。作者把差距归因于需求没说透，建议让强模型先澄清需求并制定方案，再把边界清楚的实现交给本地模型。这套分工是建议，文中没有实测。
+
 ## 行业周边
 
 - [超市的发明：顾客是怎样开始自己挑货的？](https://www.worksinprogress.news/p/the-invention-of-the-supermarket)
