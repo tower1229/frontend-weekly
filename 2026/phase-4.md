@@ -18,6 +18,10 @@
 
 > 微软研究院等团队把 Agent 框架简化为 Shell、可自行整理的对话历史和资源计量，让模型自己决定工作流。在作者的对照评测里，前沿模型用 FreeHand 表现更好、成本更低；换成较弱的模型，原厂框架反而占优。
 
+- [Copilot Fusion：编码 Agent 什么时候值得换模型？](https://blog.github.com/ai-and-ml/copilot-fusion-1-among-coding-agents-at-one-third-the-cost/)
+
+> Copilot Fusion 每轮选择模型、推理强度和协作方式：多数轮次交给单模型，长而可验证的任务才引入复核或升级。为避免换模型导致长会话重新处理历史，它默认保留主模型，让评审只读并返回反馈。在 12 月 4 日的 Artificial Analysis 榜单快照中，Fusion Max 排名第一，按 API 标价估算的单任务成本约为 Claude Code 搭配 Opus 5.5 Max 的三分之一。
+
 ## 模型选用
 
 - [Gemini 4 Neon 在哪些评测上赶上了 Claude？](https://x.com/i/trending/2127137775757750628)
