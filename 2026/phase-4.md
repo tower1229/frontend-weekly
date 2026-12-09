@@ -22,6 +22,10 @@
 
 > Copilot Fusion 每轮选择模型、推理强度和协作方式：多数轮次交给单模型，长而可验证的任务才引入复核或升级。为避免换模型导致长会话重新处理历史，它默认保留主模型，让评审只读并返回反馈。在 12 月 4 日的 Artificial Analysis 榜单快照中，Fusion Max 排名第一，按 API 标价估算的单任务成本约为 Claude Code 搭配 Opus 5.5 Max 的三分之一。
 
+- [Dijkstra：为什么编号应该从 0 开始？](https://www.cs.utexas.edu/~EWD/transcriptions/EWD08xx/EWD831.html)
+
+> Dijkstra 从半开区间 `[a, b)` 讲起：长度就是 `b - a`，两段相邻时可以共用一个边界。于是，长度为 `N` 的序列用 `[0, N)` 表示，索引恰好等于元素前面已有的元素个数。
+
 ## 模型选用
 
 - [Gemini 4 Neon 在哪些评测上赶上了 Claude？](https://x.com/i/trending/2127137775757750628)
