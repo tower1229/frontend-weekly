@@ -35,7 +35,9 @@ try {
       urls.add(url.href);
     }
   }
-  for (const name of defaults) requireThat(categories.has(name), "缺少默认栏目：" + name);
+  const categoryOrder = [...categories.keys()];
+  requireThat(defaults.every((name, index) => categoryOrder[index] === name),
+    "正文前两栏须依次为「技术实践」「行业周边」");
   for (const [name, entries] of categories) {
     if (!defaults.includes(name)) requireThat(entries.size >= 3, "专题至少需要 3 篇有导读的不同文章：" + name);
   }
