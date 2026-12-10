@@ -60,6 +60,10 @@
 
 ## 行业周边
 
+- [后量子迁移，为什么不能只照着 NSA 的清单选？](https://soghoian.net/blog/internet-needs-new-locks/)
+
+> Christopher Soghoian 用汽车的碰撞缓冲区比喻加密算法的安全余量：算法替换牵涉标准、协议和基础设施，迁移代价很高，因此选型时不能只比较眼下的性能，也要给未来的密码分析进展留余地。这是一篇选型评论，不是对具体算法已被攻破的验证。
+
 - [Michael Nielsen 为什么下架《神经网络与深度学习》？](https://neuralnetworksanddeeplearning.com/)
 
 > 这不是教材入口，而是作者在 2026 年 11 月留下的下架说明。Nielsen 认为，前沿 AI 加快技术进步的速度，可能超过社会建立防护的速度；即便模型本身听从指令，也不代表它帮助人类开发的新技术就能被安全使用。
