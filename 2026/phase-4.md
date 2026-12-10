@@ -26,6 +26,10 @@
 
 > Dijkstra 从半开区间 `[a, b)` 讲起：长度就是 `b - a`，两段相邻时可以共用一个边界。于是，长度为 `N` 的序列用 `[0, N)` 表示，索引恰好等于元素前面已有的元素个数。
 
+- [Reachy Mini 怎样学会在对话中做表情？](https://huggingface.co/blog/andito/reachy-mini-comes-alive-teaching-reachy-empathy)
+
+> 机器人该对一句玩笑做个表情，还是安静听着？团队用两个模型独立标注对话，再把教师模型学到的动作选择蒸馏给一个能在树莓派上运行的小模型。文章公开了训练数据，也比较了换大教师和清理标签各能带来多少提升。
+
 ## 模型选用
 
 - [Gemini 4 Neon 在哪些评测上赶上了 Claude？](https://x.com/i/trending/2127137775757750628)
@@ -39,6 +43,10 @@
 - [Cohere Transcribe 2：本地语音转写也能标到每个词](https://cohere.com/blog/transcribe-2)
 
 > Cohere 开放了 2B 和 450M Nano 两款语音识别模型，支持普通话等 14 种语言、自动识别语种和词级时间戳。对字幕编辑或录音检索来说，逐词标记起止时间意味着可以从转写文本直接定位到原音频；想在本机部署，可以先试体积更小的 Nano。
+
+- [Google AI Ultra 接入 OpenClaw 等七款编程助手](https://blog.google/innovation-and-ai/technology/developers-tools/google-ai-ultra-eligible-coding-agents/)
+
+> Google 开放试点，让个人 Ultra 订阅者在 OpenClaw、Pi 等七款工具中调用 Gemini 4。这些工具共用独立的月度额度，授权仅限模型推理，不会授予读取 Gmail 或云盘的权限。
 
 ## 本地推理
 
