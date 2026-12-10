@@ -14,6 +14,22 @@
 
 > Hatchery 让智能体用 SQL 和全文搜索回查自己的历史记录，再比较任务之间多整理一份笔记能带来多少收益。在这组跨会话数据库任务中，部分较弱模型借助笔记提高了成绩，受测最强的两个模型则直接查日志就取得了相当的成绩。
 
+- [FreeHand：模型越强，Agent 框架就该管得越少吗？](https://microsoft.github.io/FreeHand/)
+
+> 微软研究院等团队把 Agent 框架简化为 Shell、可自行整理的对话历史和资源计量，让模型自己决定工作流。在作者的对照评测里，前沿模型用 FreeHand 表现更好、成本更低；换成较弱的模型，原厂框架反而占优。
+
+- [Copilot Fusion：编码 Agent 什么时候值得换模型？](https://blog.github.com/ai-and-ml/copilot-fusion-1-among-coding-agents-at-one-third-the-cost/)
+
+> Copilot Fusion 每轮选择模型、推理强度和协作方式：多数轮次交给单模型，长而可验证的任务才引入复核或升级。为避免换模型导致长会话重新处理历史，它默认保留主模型，让评审只读并返回反馈。在 12 月 4 日的 Artificial Analysis 榜单快照中，Fusion Max 排名第一，按 API 标价估算的单任务成本约为 Claude Code 搭配 Opus 5.5 Max 的三分之一。
+
+- [Dijkstra：为什么编号应该从 0 开始？](https://www.cs.utexas.edu/~EWD/transcriptions/EWD08xx/EWD831.html)
+
+> Dijkstra 从半开区间 `[a, b)` 讲起：长度就是 `b - a`，两段相邻时可以共用一个边界。于是，长度为 `N` 的序列用 `[0, N)` 表示，索引恰好等于元素前面已有的元素个数。
+
+- [Reachy Mini 怎样学会在对话中做表情？](https://huggingface.co/blog/andito/reachy-mini-comes-alive-teaching-reachy-empathy)
+
+> 机器人该对一句玩笑做个表情，还是安静听着？团队用两个模型独立标注对话，再把教师模型学到的动作选择蒸馏给一个能在树莓派上运行的小模型。文章公开了训练数据，也比较了换大教师和清理标签各能带来多少提升。
+
 ## 模型选用
 
 - [Gemini 4 Neon 在哪些评测上赶上了 Claude？](https://x.com/i/trending/2127137775757750628)
@@ -27,6 +43,10 @@
 - [Cohere Transcribe 2：本地语音转写也能标到每个词](https://cohere.com/blog/transcribe-2)
 
 > Cohere 开放了 2B 和 450M Nano 两款语音识别模型，支持普通话等 14 种语言、自动识别语种和词级时间戳。对字幕编辑或录音检索来说，逐词标记起止时间意味着可以从转写文本直接定位到原音频；想在本机部署，可以先试体积更小的 Nano。
+
+- [Google AI Ultra 接入 OpenClaw 等七款编程助手](https://blog.google/innovation-and-ai/technology/developers-tools/google-ai-ultra-eligible-coding-agents/)
+
+> Google 开放试点，让个人 Ultra 订阅者在 OpenClaw、Pi 等七款工具中调用 Gemini 4。这些工具共用独立的月度额度，授权仅限模型推理，不会授予读取 Gmail 或云盘的权限。
 
 ## 本地推理
 
@@ -42,7 +62,23 @@
 
 > 作者用 Basalt 在这台机器上部署 NVFP4 量化版 Qwen4，设置了 512K 上下文，报告平均每秒生成 220 个 token。文中还列出此前使用 Strata 的结果，两次测试同时更换了模型和量化格式，速度差距无法单独归因于推理引擎。
 
+- [本地 Qwen4 能接手多少开发工作？](https://blog.klabbet.com/2026/12/07/local-llm-development-is-here/)
+
+> 作者用本地 Qwen4 和 Copilot 选出的 GPT 做同一个前后端任务。Qwen4 出方案略快，但实现用了 89 分钟、返工 10 次，GPT 则是 58 分钟、返工 4 次。作者把差距归因于需求没说透，建议让强模型先澄清需求并制定方案，再把边界清楚的实现交给本地模型。这套分工是建议，文中没有实测。
+
 ## 行业周边
+
+- [后量子迁移，为什么不能只照着 NSA 的清单选？](https://soghoian.net/blog/internet-needs-new-locks/)
+
+> Christopher Soghoian 用汽车的碰撞缓冲区比喻加密算法的安全余量：算法替换牵涉标准、协议和基础设施，迁移代价很高，因此选型时不能只比较眼下的性能，也要给未来的密码分析进展留余地。这是一篇选型评论，不是对具体算法已被攻破的验证。
+
+- [Michael Nielsen 为什么下架《神经网络与深度学习》？](https://neuralnetworksanddeeplearning.com/)
+
+> 这不是教材入口，而是作者在 2026 年 11 月留下的下架说明。Nielsen 认为，前沿 AI 加快技术进步的速度，可能超过社会建立防护的速度；即便模型本身听从指令，也不代表它帮助人类开发的新技术就能被安全使用。
+
+- [十年前在 Hacker News 求职求助的人，后来怎样了？](https://news.ycombinator.com/item?id=50805617)
+
+> 投过 250 多份申请的应届生，十年后成了负责招聘和带新人的资深工程师。他发现，AI 能让新人更快做出东西，也能让他们更快走错方向；带教的一项新功课，是帮新人及时发现偏差，又不把本该自己学会的判断交给工具。
 
 - [超市的发明：顾客是怎样开始自己挑货的？](https://www.worksinprogress.news/p/the-invention-of-the-supermarket)
 
