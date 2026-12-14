@@ -10,7 +10,9 @@ export default defineConfig({
   description: "前端周刊，给前端同学准备的每周1小时阅读清单",
   srcExclude: ["AGENTS.md"],
   // The issue's Markdown cover is the single source for its share preview.
-  transformHead({ pageData, siteConfig, title, description }) {
+  // Store it in page data so the client also updates it on sidebar navigation.
+  transformPageData(pageData, { siteConfig }) {
+    const { title, description } = pageData;
     const path = pageData.relativePath;
     if (!/^\d{4}\/phase-[1-9]\d*\.md$/.test(path)) return;
     const source = readFileSync(resolve(siteConfig.srcDir, path), "utf8");
@@ -28,7 +30,7 @@ export default defineConfig({
     ];
     if (description) tags.push(["meta", { property: "og:description", content: description }]);
     if (cover[1]) tags.push(["meta", { property: "og:image:alt", content: cover[1] }]);
-    return tags;
+    pageData.frontmatter.head = [...(pageData.frontmatter.head ?? []), ...tags];
   },
   themeConfig: {
     // https://vitepress.dev/reference/default-theme-config
