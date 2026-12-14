@@ -49,6 +49,11 @@ try {
     const src = readFileSync(resolve(root, "public" + cover));
     requireThat(src.length > 0 && src.equals(readFileSync(resolve(root, ".vitepress/dist" + cover))), "构建产物的封面和原文件不一致");
     const html = read(".vitepress/dist/" + issue + ".html");
+    const head = html.split("</head>", 1)[0];
+    const ogImage = [...head.matchAll(/<meta\b[^>]*\bproperty=["']og:image["'][^>]*>/g)];
+    requireThat(ogImage.length === 1 &&
+      ogImage[0][0].includes(`content="https://frontend-weekly.com${cover}"`),
+      "构建页面缺少唯一且指向本期封面的分享图");
     const escapeHtml = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     requireThat(html.includes(cover) && [...categories.keys()].every((name) => html.includes(escapeHtml(name))), "构建正文缺封面或栏目");
     requireThat(read(".vitepress/dist/index.html").includes(`href="/${issue}.html"`), "构建首页缺侧栏入口");

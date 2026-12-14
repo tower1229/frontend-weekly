@@ -1,10 +1,35 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig } from "vitepress";
+
+const siteOrigin = "https://frontend-weekly.com";
 
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
   title: "前端周刊",
   description: "前端周刊，给前端同学准备的每周1小时阅读清单",
   srcExclude: ["AGENTS.md"],
+  // The issue's Markdown cover is the single source for its share preview.
+  transformHead({ pageData, siteConfig, title, description }) {
+    const path = pageData.relativePath;
+    if (!/^\d{4}\/phase-[1-9]\d*\.md$/.test(path)) return;
+    const source = readFileSync(resolve(siteConfig.srcDir, path), "utf8");
+    const lead = source.split(/^##[ \t]+/m, 1)[0];
+    const cover = lead.match(/!\[([^\]\r\n]*)\]\((\/img\/bing\/\d{8}\.(?:jpe?g|png|webp))\)/i);
+    if (!cover) return;
+
+    const tags: Array<[string, Record<string, string>]> = [
+      ["meta", { property: "og:type", content: "article" }],
+      ["meta", { property: "og:title", content: title }],
+      ["meta", { property: "og:url", content: siteOrigin + "/" + path.replace(/\.md$/, ".html") }],
+      ["meta", { property: "og:image", content: siteOrigin + cover[2] }],
+      ["meta", { name: "twitter:card", content: "summary_large_image" }],
+      ["meta", { name: "twitter:image", content: siteOrigin + cover[2] }],
+    ];
+    if (description) tags.push(["meta", { property: "og:description", content: description }]);
+    if (cover[1]) tags.push(["meta", { property: "og:image:alt", content: cover[1] }]);
+    return tags;
+  },
   themeConfig: {
     // https://vitepress.dev/reference/default-theme-config
     nav: [
