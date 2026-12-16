@@ -12,6 +12,24 @@
 
 ## 行业周边
 
+## Agent 工程
+
+- [Google 发布 Gemini Decision 2](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/)
+
+> Agent 点击按钮前，怎么确认屏幕上已经出现了预期的界面？Gemini Decision 2 可以直接读取截图、音视频和 PDF，一次回答多个预设问题，返回各选项的概率。
+
+- [OpenClaw 如何在用户离开后整理长对话](https://docs.openclaw.ai/releases/2026.12.12)
+
+> OpenClaw 会在空闲时为符合条件的长对话准备摘要，并尝试保存值得长期保留的细节。等用户回来，如果提示词缓存仍然有效，就沿用完整对话，缓存过期后才用上备好的摘要。
+
+- [HarnessKG 怎样验证一次记忆修改是否有用？](https://arxiv.org/abs/2612.19018)
+
+> 研究者固定模型权重，反复修改外部知识超图的内容和结构，只保留在验证集上有改进的版本。把筛选出的知识超图原样交给另一个模型后，后者的平均准确率也有所提高。
+
+- [单一模型开发的隐形风险](https://linux.do/t/topic/3368852)
+
+> 作者发现，GPT-6.3 Astra 在重构方案中漏掉了核心业务逻辑，还给出了看似合理的删减理由。文中建议把不同模型的交叉审查提前到架构设计和核心功能实现阶段。
+
 ## 加群交流
 
 添加好友，备注“加群”
