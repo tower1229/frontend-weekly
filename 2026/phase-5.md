@@ -30,6 +30,10 @@
 
 > 作者发现，GPT-6.3 Astra 在重构方案中漏掉了核心业务逻辑，还给出了看似合理的删减理由。文中建议把不同模型的交叉审查提前到架构设计和核心功能实现阶段。
 
+- [Agent 压缩上下文或换会话后，忘掉什么最要命？](https://www.reddit.com/r/openclaw/comments/1yiotid/when_your_agent_compacts_or_starts_a_new_session/)
+
+> 一位 OpenClaw 用户发现，Agent 换会话后忘了此前的决定和纠正，直到重犯才察觉。评论里有人在压缩前先做会话复盘：把该记住的事实写进记忆，把可复用的做法写进 Skill，也有人把项目决定直接记进项目文档或 Issue。
+
 ## 加群交流
 
 添加好友，备注“加群”
