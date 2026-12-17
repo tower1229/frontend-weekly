@@ -3,3 +3,8 @@
 node_modules/
 .vitepress/cache/
 .vitepress/dist/
+# Machine-local deployment credentials
+/.local-secrets/
+
+# Local rehearsal inputs and receipts, never part of a build
+/.weekly-local/

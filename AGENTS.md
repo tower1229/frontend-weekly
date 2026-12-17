@@ -25,5 +25,5 @@
 
 1. 每周一（北京时间）检查当前草稿。合计所有内容栏目（含动态专题）中已写好导读的不同文章，排除头图、占位条目和通用页尾。少于 7 篇不得发布，顺延发刊，继续补充同一期草稿，期号保持不变。
 2. 当前草稿达到至少 7 篇后，安排在最近到来的周一发布，发布前再次核对篇数。如果周一检查时已达标，当天即可发布。用 `node scripts/check-issue.mjs YYYY/phase-N` 核篇数；在 `dev` 构建后加 `--built` 核封面、栏目与侧栏，再提交本期上线改动。
-3. 确认发布已获授权，核对待合并的内容，将 `dev` 合并到已与 `origin/master` 同步的 `master` 并推送。推送会触发 `.github/workflows/deploy.yml`，由 GitHub Actions 构建并部署到 GitHub Pages。核对发布提交对应的部署结果，然后打开 `https://frontend-weekly.com/`，确认侧栏能进入本期且正文和头图可见。
+3. 按 [正式发布流程](docs/weekly-production.md) 运行 `python3 -B scripts/weekly-monday.py` 的 check、prepare 和 publish。定时任务负责北京时间周一、至少七篇及期号查重。先核实 Edge 同一提交的构建及新旧媒体，再由阿里云签名接收器直接覆盖，双域读回通过才算发布。不得把 GitHub Pages 或 EdgeOne 成功记作正式上线。
 4. 确认当期发布后，回到 `dev` 创建下一期空白草稿，继续在 `dev` 编辑。

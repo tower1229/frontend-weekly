@@ -1,0 +1,136 @@
+// One authenticated upload at a time. The only public writes are static files.
+ini_set('display_errors','0');
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+const BLOCK = 1048576;
+function reply(int $status, array $body): never {
+    http_response_code($status);
+    echo json_encode($body, JSON_THROW_ON_ERROR), "\n";
+    exit;
+}
+function ensure_ok(bool $ok, string $reason): void {
+    if (!$ok) throw new RuntimeException($reason);
+}
+function priority(string $name): int {
+    return match ($name) {
+        'weekly-release.json'=>5, 'index.html'=>4, 'hashmap.json','sitemap.xml'=>3,
+        default=>str_ends_with($name,'.html') ? 2 : 1
+    };
+}
+function publish_zip(string $zip, string $private, string $root): int {
+    $z=new ZipArchive();
+    ensure_ok($z->open($zip, ZipArchive::RDONLY)===true,'zip');
+    $files=[]; $total=0;
+    ensure_ok($z->numFiles>0 && $z->numFiles<=1500,'count');
+    for ($i=0;$i<$z->numFiles;$i++) {
+        $stat=$z->statIndex($i);
+        $name=$stat['name'];
+        // Never accept a server-side script, configuration, arbitrary path or alias.
+        ensure_ok(strlen($name)<=240 && preg_match('~^(?:[0-9]{4}/[A-Za-z0-9_-]+\.html|(?:index|404|tools|program)\.html|(?:hashmap|weekly-release)\.json|sitemap\.xml|assets/(?:chunks/)?[a-zA-Z0-9_@-]+(?:\.[a-zA-Z0-9_@-]+)*\.(?:js|css|woff2)|img/bing/[0-9]{8}\.(?:jpe?g|webp|png))$~D',$name)
+            && !preg_match('~\.(?:php[0-9]*|phtml|phar|cgi|pl|shtml|asp|py)\.~i',$name)
+            && !isset($files[$name]),'path');
+        $size=$stat['size'];
+        $total+=$size;
+        ensure_ok($size>=0 && $size<=8*BLOCK && $total<=32*BLOCK,'size');
+        $path=$root;
+        foreach (explode('/',$name) as $part) {
+            $path.='/'.$part;
+            ensure_ok(!is_link($path) && (!file_exists($path) ||
+                ($path===$root.'/'.$name ? is_file($path) : is_dir($path))),'destination');
+        }
+        $files[$name]=[$i,$size];
+    }
+    ensure_ok(isset($files['index.html'], $files['weekly-release.json']),'incomplete');
+    // Verify all decompressed bytes before replacing any page. Never extract ZIP paths directly.
+    $order=array_keys($files);
+    usort($order,static fn($a,$b)=>priority($a)<=>priority($b));
+    $mask=umask(0022);
+    try {
+        foreach ($files as $name=>[$i,$size]) {
+            $data=$z->getFromIndex($i,$size+1);
+            ensure_ok(is_string($data) && strlen($data)===$size &&
+                sprintf('%u',crc32($data))===sprintf('%u',$z->statIndex($i)['crc']),'decode');
+            $temp=$private.'/item-'.$i;
+            ensure_ok(!is_link($temp) && file_put_contents($temp,$data)===$size &&
+                hash_file('sha256',$temp)===hash('sha256',$data),'stage');
+            if (str_starts_with($name,'assets/') && is_file($root.'/'.$name)) {
+                ensure_ok(hash_file('sha256',$root.'/'.$name)===hash('sha256',$data),'immutable_asset');
+            }
+        }
+        $z->close();
+        foreach ($order as $name) {
+            $parent=dirname($root.'/'.$name);
+            ensure_ok((is_dir($parent)||mkdir($parent,0755,true)) && realpath($parent)===$parent,'mkdir');
+        }
+        foreach ($order as $name) {
+            ensure_ok(rename($private.'/item-'.$files[$name][0],$root.'/'.$name),'replace');
+        }
+    } finally {
+        umask($mask);
+        foreach ($files as [$i]) {
+            $temp=$private.'/item-'.$i;
+            if (is_file($temp)) @unlink($temp);
+        }
+    }
+    return count($files);
+}
+
+$root=realpath(__DIR__);
+$endpoint='/weekly-release-intake-v2.php';
+if (!weekly_aliyun_https($_SERVER) || !$root || basename($root)!=='public' ||
+    realpath($_SERVER['DOCUMENT_ROOT']??'')!==$root || is_link(__FILE__) ||
+    realpath(__FILE__)!==$root.$endpoint ||
+    ($_SERVER['SCRIPT_NAME']??'')!==$endpoint || !empty($_SERVER['PATH_INFO']) ||
+    !empty($_SERVER['QUERY_STRING'])) reply(404,[]);
+if (($_SERVER['REQUEST_METHOD']??'')!=='POST') reply(405,[]);
+$pub=<<<'PUBLIC_KEY'
+__PUBLIC_PEM__
+PUBLIC_KEY;
+$op=$_SERVER['HTTP_X_WEEKLY_OP']??'';
+$id=$_SERVER['HTTP_X_WEEKLY_ID']??'';
+$hash=$_SERVER['HTTP_X_WEEKLY_HASH']??'';
+$index=$_SERVER['HTTP_X_WEEKLY_INDEX']??'';
+$sig=base64_decode($_SERVER['HTTP_X_WEEKLY_PROOF']??'',true);
+$body=file_get_contents('php://input',false,null,0,BLOCK+1);
+if (!is_string($body) || strlen($body)>BLOCK || !in_array($op,['inspect','chunk','publish'],true)
+    || !preg_match('/^[0-9]{10}$/D',$id) || (int)$id<time()-900 || (int)$id>time()+30
+    || !preg_match('/^[a-f0-9]{64}$/D',$hash) || !preg_match('/^(?:[0-9]|1[0-5])$/D',$index)
+    || (($op==='chunk')!==($body!=='')) || !$sig ||
+    openssl_verify(implode("\n",['weekly-direct-v1',$op,$id,$hash,$index,hash('sha256',$body)]),$sig,$pub,OPENSSL_ALGO_SHA256)!==1)
+    reply(403,['error'=>'proof']);
+$private=dirname($root).'/.weekly-direct';
+if ($op==='inspect') reply(200,['protocol'=>'weekly-direct-v1','zip'=>class_exists('ZipArchive'),
+    'current'=>is_file($root.'/weekly-release.json')?hash_file('sha256',$root.'/weekly-release.json'):null]);
+umask(0077);
+try {
+    ensure_ok((is_dir($private)||mkdir($private,0700)) && realpath($private)===$private &&
+        (fileperms($private)&0077)===0,'private');
+    $lock=fopen($private.'/lock','c');
+    ensure_ok($lock && flock($lock,LOCK_EX|LOCK_NB),'busy');
+    $state=$private.'/state';
+    $zip=$private.'/payload.zip';
+    $old=is_file($state)?json_decode(file_get_contents($state),true,8,JSON_THROW_ON_ERROR):[0,'',false];
+    $save=static function(bool $done) use ($state,$id,$hash): void {
+        $raw=json_encode([(int)$id,$hash,$done]);
+        ensure_ok(file_put_contents($state.'.tmp',$raw)===strlen($raw) && rename($state.'.tmp',$state),'state');
+    };
+    if ((int)$id>$old[0] && $op==='chunk' && $index==='0') {
+        ensure_ok($old[2] || $old[0]<time()-900 || $old[1]===$hash,'busy');
+        $save(false);
+        ensure_ok(file_put_contents($zip,'')===0,'reset');
+    } else {
+        ensure_ok((int)$id===$old[0] && $hash===$old[1] && !$old[2],'stale');
+    }
+    if ($op==='chunk') {
+        $f=fopen($zip,'r+b');
+        ensure_ok($f && fseek($f,(int)$index*BLOCK)===0 && fwrite($f,$body)===strlen($body) && fflush($f),'write');
+        fclose($f);
+        reply(200,['chunk'=>(int)$index]);
+    }
+    ensure_ok(hash_file('sha256',$zip)===$hash,'digest');
+    $count=publish_zip($zip,$private,$root);
+    $save(true);
+    reply(200,['published'=>true,'files'=>$count,'sha256'=>$hash,'cleaned'=>unlink($zip)]);
+} catch (Throwable $e) {
+    reply(409,['error'=>get_class($e)===RuntimeException::class?$e->getMessage():'io']);
+}

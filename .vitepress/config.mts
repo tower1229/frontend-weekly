@@ -8,7 +8,7 @@ const siteOrigin = "https://frontend-weekly.com";
 export default defineConfig({
   title: "前端周刊",
   description: "前端周刊，给前端同学准备的每周1小时阅读清单",
-  srcExclude: ["AGENTS.md"],
+  srcExclude: ["AGENTS.md", "docs/weekly-production.md"],
   // The issue's Markdown cover is the single source for its share preview.
   // Store it in page data so the client also updates it on sidebar navigation.
   transformPageData(pageData, { siteConfig }) {
