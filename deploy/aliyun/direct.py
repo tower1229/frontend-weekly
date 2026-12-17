@@ -57,7 +57,7 @@ def package(site, inventory, archive):
 def headers(key,op,epoch,h,index,data):
     require(not key.is_symlink() and key.stat().st_mode&0o077==0,'signer permissions')
     fields={'Op':op,'Id':str(epoch),'Hash':h,'Index':str(index)}
-    signed='\n'.join(['weekly-direct-v1',*fields.values(),digest(data)]).encode()
+    signed='\n'.join(['weekly-direct-v2',*fields.values(),digest(data)]).encode()
     proof=subprocess.check_output(['openssl','dgst','-sha256','-sign',key,'-passin','pass:'],input=signed)
     fields['Proof']=base64.b64encode(proof).decode()
     return {'X-Weekly-'+k:v for k,v in fields.items()}
@@ -94,28 +94,40 @@ def inspect(origin):
         epoch=int(time.time())
         post(host,origin,'inspect',epoch,'0'*64,invalid=True)
         result=post(host,origin,'inspect',epoch,'0'*64)
-        require(result['protocol']=='weekly-direct-v1' and result['zip'] is True,'protocol')
+        require(result['protocol']=='weekly-direct-v2' and result['zip'] is True,'protocol')
         print(host,result,flush=True)
         results.append(result)
     require(results[0]==results[1],'different public roots')
     return results[0]
 
 
-def publish(path,expected,origin):
+def previous_inventory(path):
+    rows=json.loads(path.read_bytes())['aliyun']
+    marker=[h for name,_,h in rows if name=='weekly-release.json']
+    require(len(marker)==1,'previous release marker')
+    body=json.dumps([row for row in rows if row[0]!='weekly-release.json'],separators=(',',':')).encode()
+    require(len(body)<=BLOCK,'inventory too large')
+    return marker[0],body
+
+
+def publish(path,expected,origin,previous):
     data=path.read_bytes()
     require(0<len(data)<=16*BLOCK and digest(data)==expected,'pinned archive mismatch')
     with ZipFile(path) as z:
         count=len(z.namelist())
         require(z.testzip() is None and count==len(set(z.namelist())),'bad ZIP')
         marker=digest(z.read('weekly-release.json'))
-    inspect(origin)
+    old,body=previous_inventory(previous)
+    require(inspect(origin)['current']==old,'previous inventory is not live')
     epoch=int(time.time())
     for i,start in enumerate(range(0,len(data),BLOCK)):
         result=post(HOSTS[0],origin,'chunk',epoch,expected,i,data[start:start+BLOCK])
         require(result=={'chunk':i},'chunk not confirmed')
         print('chunk',i+1,flush=True)
-    result=post(HOSTS[0],origin,'publish',epoch,expected)
+    result=post(HOSTS[0],origin,'publish',epoch,expected,data=body)
     print(json.dumps(result),flush=True)
+    removed=result.pop('removed',None)
+    require(type(removed) is int and removed>=0,'missing cleanup receipt')
     require(result=={'published':True,'files':count,'sha256':expected,'cleaned':True},'check remote receipt')
     require(inspect(origin)['current']==marker,'release marker mismatch')
 
@@ -160,6 +172,7 @@ if __name__=='__main__':
     send=actions.add_parser('publish')
     send.add_argument('archive',type=Path)
     send.add_argument('sha256')
+    send.add_argument('--previous',type=Path,required=True)
     check=actions.add_parser('verify')
     check.add_argument('archive',type=Path)
     check.add_argument('--full',action='store_true')
@@ -167,5 +180,5 @@ if __name__=='__main__':
     if a.action=='render': render(a.folder)
     if a.action=='pack': package(a.site,a.inventory,a.archive)
     if a.action=='inspect': inspect(a.origin)
-    if a.action=='publish': publish(a.archive,a.sha256,a.origin)
+    if a.action=='publish': publish(a.archive,a.sha256,a.origin,a.previous)
     if a.action=='verify': verify(a.archive,a.origin,a.full)

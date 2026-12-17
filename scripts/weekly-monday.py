@@ -143,7 +143,7 @@ def main():
                 'Monday or source changed')
         run('node','scripts/check-issue.mjs',issue,'--built',root/'dist')
         check_order(current_issue(),issue)
-        direct.publish(archive,archive_hash,False)
+        direct.publish(archive,archive_hash,False,args.previous[0])
         direct.verify(archive,False,True)
         require(current_issue()==issue,'live issue mismatch')
         print('Published and verified:',issue,commit)

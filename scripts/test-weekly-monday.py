@@ -57,7 +57,7 @@ class Monday(unittest.TestCase):
                     patch.object(driver,'run',run),patch.object(driver,'current_issue',side_effect=['2026/phase-3','2026/phase-3',issue]), \
                     patch.object(driver.direct,'publish') as publish,patch.object(driver.direct,'verify') as verify:
                 driver.main()
-                publish.assert_called_once_with(out/'release.zip',archive,False)
+                publish.assert_called_once_with(out/'release.zip',archive,False,fixture/'inventory.json')
                 verify.assert_called_once_with(out/'release.zip',False,True)
 
     def test_count(self):

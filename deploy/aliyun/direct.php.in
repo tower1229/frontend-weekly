@@ -17,7 +17,62 @@ function priority(string $name): int {
         default=>str_ends_with($name,'.html') ? 2 : 1
     };
 }
-function publish_zip(string $zip, string $private, string $root): int {
+// Both inventories use the same sorted ASCII rows as scripts/weekly-edge.mjs.
+function validate_site(array $files, string $private, string $root, string $previous): array {
+    $live=$root.'/weekly-release.json';
+    ensure_ok(is_file($live) && !is_link($live),'no_release');
+    $old=json_decode(file_get_contents($live),true,16,JSON_THROW_ON_ERROR);
+    ensure_ok(hash('sha256',$previous)===($old['edge']['candidateBeforeManifestSha256']??null),'previous');
+    $read=static function(string $name) use ($files,$private): string {
+        ensure_ok(isset($files[$name]) && $files[$name][1]>0,'required_file');
+        return file_get_contents($private.'/item-'.$files[$name][0]);
+    };
+    $release=json_decode($read('weekly-release.json'),true,16,JSON_THROW_ON_ERROR);
+    $rows=[]; $search=false; $app=false; $style=false;
+    ksort($files,SORT_STRING);
+    foreach ($files as $name=>[$i,$size]) {
+        if ($name==='weekly-release.json') continue;
+        $data=$read($name);
+        $rows[]=[$name,$size,hash('sha256',$data)];
+        $search=$search || str_starts_with($name,'assets/chunks/@localSearchIndexroot.');
+        $app=$app || str_starts_with($name,'assets/app.');
+        $style=$style || str_starts_with($name,'assets/style.');
+        if (str_ends_with($name,'.html')) {
+            ensure_ok(str_contains($data,'</html>'),'html');
+            preg_match_all('~(?:href|src)="/(assets/[^"?#]+)~',$data,$links);
+            foreach ($links[1] as $asset) ensure_ok(isset($files[$asset]),'reference');
+        }
+    }
+    ensure_ok(hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES))===
+        ($release['edge']['candidateBeforeManifestSha256']??null),'inventory');
+    $page=$release['issue'].'.html';
+    ensure_ok($app && $style && $search && isset($files[$page],$files['sitemap.xml']) &&
+        str_contains($read('index.html'),'/'.$release['issue']),'navigation');
+    foreach (['index.html',$page] as $name) {
+        ensure_ok(hash('sha256',$read($name))===($release['files'][$name]??null),'page');
+    }
+    $map=json_decode($read('hashmap.json'),true,4,JSON_THROW_ON_ERROR);
+    ensure_ok(isset($map['index.md'],$map[str_replace('/','_',$release['issue']).'.md']),'map');
+    foreach ($map as $key=>$token) {
+        $base='assets/'.$key.'.'.$token;
+        ensure_ok(isset($files[$base.'.js'],$files[$base.'.lean.js'],
+            $files[str_replace('_','/',substr($key,0,-3)).'.html']),'module');
+    }
+    $remove=[];
+    foreach (json_decode($previous,true,4,JSON_THROW_ON_ERROR) as [$name,$size,$digest]) {
+        if (str_ends_with($name,'.html')) ensure_ok(isset($files[$name]),'history');
+        if (isset($files[$name]) ||
+            !preg_match('~^assets/(?:chunks/)?[a-zA-Z0-9_@-]+(?:[.][a-zA-Z0-9_@-]+)*[.](?:js|css|woff2)$~D',$name)) continue;
+        $path=$root.'/'.$name;
+        ensure_ok(!is_link($path),'old_link');
+        if (!file_exists($path)) continue;
+        ensure_ok(realpath($path)===$path && is_file($path) && is_writable(dirname($path)) &&
+            filesize($path)===$size && hash_file('sha256',$path)===$digest,'old_asset');
+        $remove[]=$path;
+    }
+    return $remove;
+}
+function publish_zip(string $zip, string $private, string $root, string $previous): array {
     $z=new ZipArchive();
     ensure_ok($z->open($zip, ZipArchive::RDONLY)===true,'zip');
     $files=[]; $total=0;
@@ -58,10 +113,12 @@ function publish_zip(string $zip, string $private, string $root): int {
             }
         }
         $z->close();
+        $remove=validate_site($files,$private,$root,$previous);
         foreach ($order as $name) {
             $parent=dirname($root.'/'.$name);
-            ensure_ok((is_dir($parent)||mkdir($parent,0755,true)) && realpath($parent)===$parent,'mkdir');
+            ensure_ok((is_dir($parent)||mkdir($parent,0755,true)) && realpath($parent)===$parent && is_writable($parent),'mkdir');
         }
+        foreach ($remove as $path) ensure_ok(unlink($path),'prune');
         foreach ($order as $name) {
             ensure_ok(rename($private.'/item-'.$files[$name][0],$root.'/'.$name),'replace');
         }
@@ -72,7 +129,7 @@ function publish_zip(string $zip, string $private, string $root): int {
             if (is_file($temp)) @unlink($temp);
         }
     }
-    return count($files);
+    return [count($files),count($remove)];
 }
 
 $root=realpath(__DIR__);
@@ -95,11 +152,11 @@ $body=file_get_contents('php://input',false,null,0,BLOCK+1);
 if (!is_string($body) || strlen($body)>BLOCK || !in_array($op,['inspect','chunk','publish'],true)
     || !preg_match('/^[0-9]{10}$/D',$id) || (int)$id<time()-900 || (int)$id>time()+30
     || !preg_match('/^[a-f0-9]{64}$/D',$hash) || !preg_match('/^(?:[0-9]|1[0-5])$/D',$index)
-    || (($op==='chunk')!==($body!=='')) || !$sig ||
-    openssl_verify(implode("\n",['weekly-direct-v1',$op,$id,$hash,$index,hash('sha256',$body)]),$sig,$pub,OPENSSL_ALGO_SHA256)!==1)
+    || (($op==='inspect')!==($body==='')) || !$sig ||
+    openssl_verify(implode("\n",['weekly-direct-v2',$op,$id,$hash,$index,hash('sha256',$body)]),$sig,$pub,OPENSSL_ALGO_SHA256)!==1)
     reply(403,['error'=>'proof']);
 $private=dirname($root).'/.weekly-direct';
-if ($op==='inspect') reply(200,['protocol'=>'weekly-direct-v1','zip'=>class_exists('ZipArchive'),
+if ($op==='inspect') reply(200,['protocol'=>'weekly-direct-v2','zip'=>class_exists('ZipArchive'),
     'current'=>is_file($root.'/weekly-release.json')?hash_file('sha256',$root.'/weekly-release.json'):null]);
 umask(0077);
 try {
@@ -127,10 +184,14 @@ try {
         fclose($f);
         reply(200,['chunk'=>(int)$index]);
     }
-    ensure_ok(hash_file('sha256',$zip)===$hash,'digest');
-    $count=publish_zip($zip,$private,$root);
-    $save(true);
-    reply(200,['published'=>true,'files'=>$count,'sha256'=>$hash,'cleaned'=>unlink($zip)]);
+    try {
+        ensure_ok(hash_file('sha256',$zip)===$hash,'digest');
+        [$count,$removed]=publish_zip($zip,$private,$root,$body);
+    } finally {
+        $cleaned=unlink($zip);
+        $save(true);
+    }
+    reply(200,['published'=>true,'files'=>$count,'sha256'=>$hash,'removed'=>$removed,'cleaned'=>$cleaned]);
 } catch (Throwable $e) {
     reply(409,['error'=>get_class($e)===RuntimeException::class?$e->getMessage():'io']);
 }
