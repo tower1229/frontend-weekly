@@ -36,7 +36,7 @@
 
 - [SmolSwarm：让小模型从成功协作中学习](https://huggingface.co/blog/smolswarm)
 
-> Hugging Face 让多个 Qwen3.5-9B Agent 在共享留言板上交换思路、独立核验，再用成功的协作记录微调模型。在两项数学基准中，4 个微调后的 Agent 用更少的 token 达到了 16 个基座模型 Agent 相近的准确率；这项结果还不能直接外推到软件开发。
+> Hugging Face 让多个 Qwen3.5-9B Agent 在共享留言板上交换思路、独立核验，再用成功的协作记录微调模型。在 AoPS 竞赛数学基准上，4 个微调后的 Agent 平均答题准确率为 76.0%，接近 16 个基座模型 Agent 的 74.6%，但只用了约五分之一的输出 token。这不等于实际服务提速，也不能直接外推到软件开发。
 
 ## 加群交流
 
