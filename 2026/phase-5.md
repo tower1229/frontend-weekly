@@ -6,6 +6,10 @@
 
 > 每只蚂蚁只遵循简单的行为规则，整个蚁群却能逐渐建造出复杂的巢穴和通道。这个交互式模拟器还允许你追踪个体的学习过程，观察技能如何在群体中传播。
 
+- [Cryptographic Risk Atlas：可追溯的密码风险图谱](https://github.com/tower1229/cryptographic-risk-atlas)
+
+> 这个开源项目按算法、协议和使用场景整理经典与量子密码风险，并把风险判断关联到原始标准和技术资料。查到一个算法名称后，还可以核对这条判断适用于什么场景。
+
 ## 行业周边
 
 ## Agent 工程
@@ -13,6 +17,14 @@
 - [Google 发布 Gemini Decision 2](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/)
 
 > Agent 点击按钮前，怎么确认屏幕上已经出现了预期的界面？Gemini Decision 2 可以直接读取截图、音视频和 PDF，一次回答多个预设问题，返回各选项的概率。
+
+- [Nemotron 3.5 Decision：编码 Agent 何时可以换小模型接手？](https://huggingface.co/blog/nvidia/nemotron-decide-handoff)
+
+> 强模型先排查问题，Switchyard 在每次工具返回后判断主要不确定性是否已经解决，再决定要不要把剩余工作一次性交给更省钱的模型。相比全程用强模型，Terminal-Bench 2.1 的执行模型 API 支出下降 44.2%，解题率相近；DeepSWE 1.1 则以 2.95 个百分点的解题率下降换来 39.0% 的支出节省，两组数字均未计入路由模型开销。
+
+- [The ClawCast #19：Logan Kilpatrick 谈 Gemini、评测和个人 Agent](https://www.youtube.com/watch?v=o0OMpQ8Z6Eo)
+
+> Google DeepMind 的 Logan Kilpatrick 做客 OpenClaw 官方播客，从 ShellBench 聊到一个更难量化的问题：模型的交互风格到底该怎么评测？节目也谈到让本地 Agent 接入 Google Workspace，以及在 OpenClaw 中使用 Google AI Ultra 订阅的试点。
 
 - [OpenClaw 如何在用户离开后整理长对话](https://docs.openclaw.ai/releases/2026.12.12)
 
@@ -33,6 +45,14 @@
 - [单一模型开发的隐形风险](https://linux.do/t/topic/3368852)
 
 > 作者发现，GPT-6.3 Astra 在重构方案中漏掉了核心业务逻辑，还给出了看似合理的删减理由。文中建议把不同模型的交叉审查提前到架构设计和核心功能实现阶段。
+
+- [Agent 压缩上下文或换会话后，忘掉什么最要命？](https://www.reddit.com/r/openclaw/comments/1yiotid/when_your_agent_compacts_or_starts_a_new_session/)
+
+> 一位 OpenClaw 用户发现，Agent 换会话后忘了此前的决定和纠正，直到重犯才察觉。评论里有人在压缩前先做会话复盘：把该记住的事实写进记忆，把可复用的做法写进 Skill，也有人把项目决定直接记进项目文档或 Issue。
+
+- [SmolSwarm：让小模型从成功协作中学习](https://huggingface.co/blog/smolswarm)
+
+> Hugging Face 让多个 Qwen3.5-9B Agent 在共享留言板上交换思路、独立核验，再用成功的协作记录微调模型。在 AoPS 竞赛数学基准上，4 个微调后的 Agent 平均答题准确率为 76.0%，接近 16 个基座模型 Agent 的 74.6%，但只用了约五分之一的输出 token。这不等于实际服务提速，也不能直接外推到软件开发。
 
 ## 加群交流
 
