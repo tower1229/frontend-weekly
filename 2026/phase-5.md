@@ -18,6 +18,10 @@
 
 > Agent 点击按钮前，怎么确认屏幕上已经出现了预期的界面？Gemini Decision 2 可以直接读取截图、音视频和 PDF，一次回答多个预设问题，返回各选项的概率。
 
+- [Nemotron 3.5 Decision：编码 Agent 何时可以换小模型接手？](https://huggingface.co/blog/nvidia/nemotron-decide-handoff)
+
+> 强模型先排查问题，Switchyard 在每次工具返回后判断主要不确定性是否已经解决，再决定要不要把剩余工作一次性交给更省钱的模型。相比全程用强模型，Terminal-Bench 2.1 的执行模型 API 支出下降 44.2%，解题率相近；DeepSWE 1.1 则以 2.95 个百分点的解题率下降换来 39.0% 的支出节省，两组数字均未计入路由模型开销。
+
 - [OpenClaw 如何在用户离开后整理长对话](https://docs.openclaw.ai/releases/2026.12.12)
 
 > OpenClaw 会在空闲时为符合条件的长对话准备摘要，并尝试保存值得长期保留的细节。等用户回来，如果提示词缓存仍然有效，就沿用完整对话，缓存过期后才用上备好的摘要。
