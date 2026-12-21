@@ -122,7 +122,13 @@ def prepare_replay(folder, commit, issue):
     with subprocess.Popen(['git','archive',commit,'--',*paths],cwd=ROOT,stdout=subprocess.PIPE) as proc:
         subprocess.run(['tar','-xf','-','-C',src],stdin=proc.stdout,check=True)
         require(proc.wait()==0,'git archive failed')
-    (src/'node_modules').symlink_to(ROOT/'node_modules',target_is_directory=True)
+    # Vue scoped CSS includes paths relative to the project. A symlink changes
+    # those IDs. APFS clones keep paths identical without duplicating file data.
+    modules = src/'node_modules'
+    if sys.platform == 'darwin':
+        subprocess.run(['cp','-cR',ROOT/'node_modules',modules],check=True)
+    else:
+        shutil.copytree(ROOT/'node_modules',modules,symlinks=True)
     subprocess.run(['node','scripts/build-weekly.mjs','--outDir',folder/'dist'],cwd=src,
                    env={**os.environ,'WEEKLY_ARCHIVE_COMMIT':commit},check=True)
     run('node','scripts/check-issue.mjs',issue,'--built',folder/'dist')
@@ -311,10 +317,12 @@ def execute(args,report):
             require(m.monday(datetime.now(m.BJT)),'已跨过周一')
         report['stage']='push'
         if master!=commit:
+            print('快进推送已验收提交',commit,flush=True)
             git('push','--atomic','origin',head+':refs/heads/dev',commit+':refs/heads/master')
         require(remote()==(head,commit),'快进结果不符合预期')
         report['stage']='edge'
         receipt = read(target/'weekly-edge.json')
+        print('等待 Edge 部署回执',flush=True)
         wait_edge(receipt)
         start = time.monotonic()
         run('node','scripts/verify-weekly-edge-candidate.mjs',folder/'candidate',folder/'inventory.json',previous_path)
@@ -351,7 +359,10 @@ def main():
     os.chdir(ROOT)
     LOCAL.mkdir(mode=0o700,exist_ok=True)
     with (LOCAL/'publish.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('已有发布任务运行，停止重复执行') from None
         report=dict(status='stopped',started=datetime.now(m.BJT).isoformat())
         try:
             if args.verify:
