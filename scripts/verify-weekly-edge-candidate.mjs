@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync, readdirSync} from 'node:fs'
 import {join} from 'node:path'
-import {inventory, sha, verifyEdge} from './weekly-edge.mjs'
+import {inventory, sha, verifyEdge, edgeBytes} from './weekly-edge.mjs'
 
 const [dir, currentPath, ...older] = process.argv.slice(2)
 const read = p => JSON.parse(readFileSync(p))
@@ -34,11 +34,7 @@ const key = 'media/' + release.files[cover] + '/' + cover
 assert.equal(release.edge.image, origin + '/' + key)
 assert(current.edge.some(([name,,h]) => name === key && h === release.files[cover]))
 assert(files.get(release.issue + '.html').includes('property="og:image" content="' + release.edge.image + '"'))
-const get = async path => {
-  const response = await fetch(origin + '/' + path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)})
-  assert.equal(response.status,200,path)
-  return Buffer.from(await response.arrayBuffer())
-}
+const get = path => edgeBytes(origin + '/' + path)
 const receipt = JSON.parse(await get('weekly-edge.json'))
 assert.deepEqual(receipt,{commit:current.commit,build:current.build,inventorySha256:release.edge.inventorySha256})
 for (const name of ['index.html',release.issue+'.html','hashmap.json']) {

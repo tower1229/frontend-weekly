@@ -130,6 +130,7 @@ def publish(path,expected,origin,previous):
     require(type(removed) is int and removed>=0,'missing cleanup receipt')
     require(result=={'published':True,'files':count,'sha256':expected,'cleaned':True},'check remote receipt')
     require(inspect(origin)['current']==marker,'release marker mismatch')
+    return {**result,'removed':removed}
 
 
 def verify(path,origin,full):

@@ -80,6 +80,24 @@ def check_order(previous,issue):
     require(issue in (f'{year}/phase-{num+1}',f'{year+1}/phase-1'),'already published or unexpected issue')
 
 
+def validate(root,issue,commit):
+    archive=root/'release.zip'
+    archive_hash=sha256(archive.read_bytes()).hexdigest()
+    require(json.loads((root/'prepared.json').read_text())=={'commit':commit,'issue':issue,'archive':archive_hash,
+        'inventory':sha256((root/'inventory.json').read_bytes()).hexdigest()},'unverified candidate')
+    manifest=json.loads((root/'inventory.json').read_bytes())
+    require(manifest['commit']==commit,'wrong inventory commit')
+    with ZipFile(archive) as z:
+        marker=json.loads(z.read('weekly-release.json'))
+        require(marker['commit']==commit and marker['issue']==issue,'wrong release')
+        require(z.namelist()==[row[0] for row in manifest['aliyun']],'unexpected ZIP entries')
+        for name,size,digest in manifest['aliyun']:
+            data=z.read(name)
+            require(len(data)==size and sha256(data).hexdigest()==digest and
+                    data==(root/'candidate'/name).read_bytes(),'changed ZIP or candidate')
+    return archive_hash
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('mode',choices=['check','rehearse','prepare','verify-edge','publish'])
@@ -122,19 +140,7 @@ def main():
         return
     require(args.previous,"supply last published inventory with --previous")
     archive=root/'release.zip'
-    archive_hash=sha256(archive.read_bytes()).hexdigest()
-    require(json.loads((root/'prepared.json').read_text())=={'commit':commit,'issue':issue,'archive':archive_hash,
-        'inventory':sha256((root/'inventory.json').read_bytes()).hexdigest()},'unverified candidate')
-    manifest=json.loads((root/'inventory.json').read_bytes())
-    require(manifest['commit']==commit,'wrong inventory commit')
-    with ZipFile(archive) as z:
-        marker=json.loads(z.read('weekly-release.json'))
-        require(marker['commit']==commit and marker['issue']==issue,'wrong release')
-        require(z.namelist()==[row[0] for row in manifest['aliyun']],'unexpected ZIP entries')
-        for name,size,digest in manifest['aliyun']:
-            data=z.read(name)
-            require(len(data)==size and sha256(data).hexdigest()==digest and
-                    data==(root/'candidate'/name).read_bytes(),'changed ZIP or candidate')
+    archive_hash=validate(root,issue,commit)
     run('node','scripts/verify-weekly-edge-candidate.mjs',root/'candidate',root/'inventory.json',
         *(p.resolve() for p in args.previous))
     print('Edge verified.')
