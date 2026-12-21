@@ -51,6 +51,10 @@ export default defineConfig({
         text: "2026 年",
         items: [
           {
+            text: "2026/phase-5",
+            link: "/2026/phase-5",
+          },
+          {
             text: "2026/phase-4",
             link: "/2026/phase-4",
           },

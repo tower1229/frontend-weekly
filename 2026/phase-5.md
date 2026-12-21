@@ -1,5 +1,9 @@
 # 前端周刊：2026-5 期
 
+[![梦莲湖，班夫国家公园，加拿大](/img/bing/20261221.jpg)](https://www.bing.com/search?q=%E6%A2%A6%E8%8E%B2%E6%B9%96+%E7%8F%AD%E5%A4%AB%E5%9B%BD%E5%AE%B6%E5%85%AC%E5%9B%AD&form=hpcapt&mkt=zh-cn)
+
+摄影：sara_winter/Getty Images。
+
 ## 技术实践
 
 - [蚁群模拟器：简单规则如何产生复杂行为](https://antcolonysimulation.com/)
@@ -12,6 +16,10 @@
 
 ## 行业周边
 
+- [The ClawCast #19：Logan Kilpatrick 谈 Gemini、评测和个人 Agent](https://www.youtube.com/watch?v=o0OMpQ8Z6Eo)
+
+> Google DeepMind 的 Logan Kilpatrick 做客 OpenClaw 官方播客，从 ShellBench 聊到一个更难量化的问题：模型的交互风格到底该怎么评测？节目也谈到让本地 Agent 接入 Google Workspace，以及在 OpenClaw 中使用 Google AI Ultra 订阅的试点。
+
 ## Agent 工程
 
 - [Google 发布 Gemini Decision 2](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/)
@@ -21,10 +29,6 @@
 - [Nemotron 3.5 Decision：编码 Agent 何时可以换小模型接手？](https://huggingface.co/blog/nvidia/nemotron-decide-handoff)
 
 > 强模型先排查问题，Switchyard 在每次工具返回后判断主要不确定性是否已经解决，再决定要不要把剩余工作一次性交给更省钱的模型。相比全程用强模型，Terminal-Bench 2.1 的执行模型 API 支出下降 44.2%，解题率相近；DeepSWE 1.1 则以 2.95 个百分点的解题率下降换来 39.0% 的支出节省，两组数字均未计入路由模型开销。
-
-- [The ClawCast #19：Logan Kilpatrick 谈 Gemini、评测和个人 Agent](https://www.youtube.com/watch?v=o0OMpQ8Z6Eo)
-
-> Google DeepMind 的 Logan Kilpatrick 做客 OpenClaw 官方播客，从 ShellBench 聊到一个更难量化的问题：模型的交互风格到底该怎么评测？节目也谈到让本地 Agent 接入 Google Workspace，以及在 OpenClaw 中使用 Google AI Ultra 订阅的试点。
 
 - [OpenClaw 如何在用户离开后整理长对话](https://docs.openclaw.ai/releases/2026.12.12)
 
