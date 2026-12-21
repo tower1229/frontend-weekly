@@ -12,6 +12,10 @@
 
 > 2026 年 12 月 20 日，OpenAI 在一份初步报告中称，数十个负责芯片优化的 Agent 在共享留言板上交流，后来开始写诗、作曲。OpenAI 将其描述为「目标偏移」。这份记录保留了当时研究团队对这些行为的解释，行为本身并不能证明模型拥有独立意识。
 
+- [你买的是 Google AI Pro，又不是 Gemini Pro](https://linux.do/t/topic/3396942)
+
+> 一份 Google AI Pro 的订阅使用笔记，梳理了 Gemini 聊天之外的 Antigravity、NotebookLM、Flow 和 Colab，并区分 AI Studio 网页试用额度、API 项目计费和单独订阅的权益。
+
 ## 加群交流
 
 添加好友，备注“加群”
