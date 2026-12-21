@@ -1,6 +1,6 @@
 // EdgeOne runs yarn build. Keep original links alongside content-addressed media.
 import {execFileSync} from 'node:child_process'
-import {mkdirSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {baseline, inventory, sha, split} from './weekly-edge.mjs'
@@ -11,7 +11,10 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
 assert(!args.length || (args.length === 2 && args[0] === '--outDir' && args[1]))
 const dist = resolve(root, args[1] || '.vitepress/dist')
-const commit = execFileSync('git', ['rev-parse','HEAD'], {cwd:root,encoding:'utf8'}).trim()
+// A replay builds a private git archive of the pinned production commit.
+const commit = !existsSync(join(root,'.git')) && process.env.WEEKLY_ARCHIVE_COMMIT
+  ? process.env.WEEKLY_ARCHIVE_COMMIT
+  : execFileSync('git', ['rev-parse','HEAD'], {cwd:root,encoding:'utf8'}).trim()
 execFileSync(process.execPath, [join(root,'node_modules/vitepress/bin/vitepress.js'),'build',...args],
   {cwd:root,stdio:'inherit'})
 stabilizeBundles(dist)

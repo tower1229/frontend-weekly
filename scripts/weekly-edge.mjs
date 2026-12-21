@@ -103,6 +103,25 @@ export function split(dist, commit, origin) {
   return {source, edge, aliyun, summary}
 }
 
+// Retry only transport failures and explicitly transient HTTP responses.
+export async function edgeBytes(url, get = fetch) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await get(url, {redirect:'error', cache:'no-store', signal:AbortSignal.timeout(20000)})
+      if ([408,429,500,502,503,504].includes(response.status)) {
+        await response.body?.cancel()
+        throw new Error('Temporary HTTP ' + response.status)
+      }
+      assert.equal(response.status, 200, url)
+      return Buffer.from(await response.arrayBuffer())
+    } catch (error) {
+      if (attempt >= 2 || error.code === 'ERR_ASSERTION' ||
+          !(error.name === 'TimeoutError' || error instanceof TypeError || error.message.startsWith('Temporary HTTP'))) throw error
+      await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt))
+    }
+  }
+}
+
 export async function verifyEdge(manifest, previous, get = fetch) {
   assert.match(manifest.origin, /^https:\/\/[a-z0-9.-]+$/)
   assert.equal(previous.origin, manifest.origin)
@@ -121,12 +140,22 @@ export async function verifyEdge(manifest, previous, get = fetch) {
       checks.set(name, digest)
     }
   }
-  for (const [name, digest] of checks) {
-    const url = manifest.origin + '/' + encodeURI(name)
-    const response = await get(url, {redirect:'error', cache:'no-store', signal:AbortSignal.timeout(20000)})
-    assert.equal(response.status, 200, name)
-    assert.equal(sha(Buffer.from(await response.arrayBuffer())), digest, name)
+  const queue = checks.entries()
+  let done = 0, failure
+  async function worker() {
+    while (!failure) {
+      const item = queue.next()
+      if (item.done) return
+      const [name, digest] = item.value
+      try {
+        const bytes = await edgeBytes(manifest.origin + '/' + encodeURI(name), get)
+        assert.equal(sha(bytes), digest, name)
+        if (++done % 50 === 0) console.log('Edge media', done, '/', checks.size)
+      } catch (error) { failure ??= error }
+    }
   }
+  await Promise.all(Array.from({length:6}, worker))
+  if (failure) throw failure
   return checks.size
 }
 
