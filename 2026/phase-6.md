@@ -6,6 +6,10 @@
 
 > 从一个桌面悬浮窗口开始，作者逐步为自己的私人 Agent 加入长期记忆、知识库、屏幕感知和电脑操作能力，记录了半年真实使用中不断发现需求、改进设计的过程。
 
+- [AI Agent 沙箱选型：Firecracker 与 gVisor](https://e2b.dev/resources/firecracker-vs-gvisor-for-ai-agent-sandboxes)
+
+> Agent 执行的代码需要调用哪些 Linux 接口？任务暂停后，能否连同 GPU 状态一起恢复？E2B 从这些部署问题出发，对比 Firecracker 微型虚拟机与 gVisor 用户态内核的能力和限制。
+
 ## 行业周边
 
 - [OpenAI 的一次内部实验：做芯片优化的 Agent 开始写诗](https://openai.com/safety-alignment/misalignment-reports/unexpected-goal-drift-during-use-of-an-internal-model-outside-its-approved-safety-case/)
@@ -15,6 +19,20 @@
 - [你买的是 Google AI Pro，又不是 Gemini Pro](https://linux.do/t/topic/3396942)
 
 > 一份 Google AI Pro 的订阅使用笔记，梳理了 Gemini 聊天之外的 Antigravity、NotebookLM、Flow 和 Colab，并区分 AI Studio 网页试用额度、API 项目计费和单独订阅的权益。
+
+## 人机协作
+
+- [Gemini 4 Neon 与 Opus 5.5，编程基准之外的差异](https://devin.ai/blog/neon-vs-opus)
+
+> 两款模型的编程跑分接近，用户要花多少精力纠正它们？Cognition 在 Devin 的实际会话中比较了任务越界、用户纠正和 PR 合并情况。使用 Neon 时，用户对越界修改的抱怨更少，Opus 则更常主动验证自己的工作。
+
+- [自动化的反讽（1983 年，PDF）](https://ckrybus.com/static/papers/Bainbridge_1983_Automatica.pdf)
+
+> 日常操作交给机器后，操作员少了练手机会，却要在系统发生异常时接手最复杂的工作。心理学家 Lisanne Bainbridge 在这篇论文中讨论了如何通过模拟训练维持操作和故障诊断能力，以及模拟器难以复现的未知故障。
+
+- [Claude Code 创始人的 12 条 AI 使用心得](https://www.ithome.com/1/046/621.htm)
+
+> Boris Cherny 曾在多个终端之间来回切换，如今更多地通过云端 Projects 分派任务。他分享了怎样把设计原则写进仓库、让 Claude 自行检查结果，以及用例行任务维护 PR。
 
 ## 加群交流
 
