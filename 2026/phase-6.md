@@ -34,6 +34,10 @@
 
 > Boris Cherny 曾在多个终端之间来回切换，如今更多地通过云端 Projects 分派任务。他分享了怎样把设计原则写进仓库、让 Claude 自行检查结果，以及用例行任务维护 PR。
 
+- [我用 Codex 重写了自己开发六年的 Ruby 编译器](https://mpov.timmorgan.org/i-built-a-ruby-compiler-part-2/)
+
+> 曾经享受手写代码的乐趣，也曾因 AI 超越自己引以为傲的编程能力而陷入职业焦虑。Natalie 编译器作者讲述了自己如何重新找到编程的快乐，最终决定让 AI 重写倾注了六年心血的项目。
+
 ## 加群交流
 
 添加好友，备注“加群”
