@@ -2,6 +2,10 @@
 
 ## 技术实践
 
+- [如何构建有效的 AI Agent（2024）](https://www.anthropic.com/research/building-effective-agents)
+
+> Anthropic 区分了预定义路径的工作流与由模型自主决定行动的 Agent，介绍提示链、路由、并行处理、编排器与执行者、评估与优化等常用模式。文章强调先选择最简单的可行方案，再用实际评估判断是否值得增加复杂度。
+
 ## 行业周边
 
 - [AI 编程时代的告别与开始](https://lucumr.pocoo.org/2026/12/27/endings-and-beginnings/)
