@@ -95,8 +95,8 @@
   - `/robots.txt`（声明 Sitemap，允许正常抓取）
   - `/llms.txt`（清晰列出站点简介、常青页与近期周刊索引）
   - 核查方式：检查 `dist/` 输出文件并由 `weekly-smoke.mjs` 自动校验。
-- [ ] **百度统计去留已确认并落地**：按用户最终确认决定保留或移除 `hm.baidu.com/hm.js?2de20984d875f33eca1256139bdead79`。
-  - 核查方式：检查 `BaseLayout.astro` 源码。
+- [ ] **百度统计脚本已保留**：`BaseLayout.astro` 正确异步注入 `https://hm.baidu.com/hm.js?2de20984d875f33eca1256139bdead79`，构建后页面源码可见且控制台无报错。
+  - 核查方式：检查 `BaseLayout.astro` 与构建后 HTML 源码，浏览器确认无控制台报错。
 
 ---
 
