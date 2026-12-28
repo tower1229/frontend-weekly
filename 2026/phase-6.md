@@ -1,5 +1,9 @@
 # 前端周刊：2026-6 期
 
+[![萨斯巴胡神庙，瓜廖尔堡，中央邦，印度](/img/bing/20261228.jpg)](https://www.bing.com/search?q=%E4%B8%AD%E5%A4%AE%E9%82%A6%E7%93%9C%E5%BB%96%E5%B0%94%E5%A0%A1&form=hpcapt&mkt=zh-cn)
+
+摄影：ImagesofIndia/Shutterstock。
+
 ## 技术实践
 
 - [用半年时间打造适合自己的私人 Agent](https://linux.do/t/topic/3355908)
