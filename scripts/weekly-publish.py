@@ -1,6 +1,6 @@
 """One local writer for a reviewed dev commit. All production writes are explicit stages."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import fcntl
@@ -71,8 +71,9 @@ def live():
     return version, json.loads(data)
 
 
-def previous(version, marker):
-    for path in [*LOCAL.glob('*/inventory.json'), *LOCAL.glob('*-inventory.json')]:
+def previous(version, marker, inventory=None):
+    paths = [inventory] if inventory else [*LOCAL.glob('*/inventory.json'), *LOCAL.glob('*-inventory.json')]
+    for path in paths:
         inv = read(path)
         if inv.get('commit') != marker['commit']:
             continue
@@ -101,6 +102,20 @@ def guard(head):
 
 def ancestors(parent, child):
     git('merge-base','--is-ancestor',parent,child)
+
+
+def check_master(live_commit, master, head, actions=False):
+    if master in (live_commit, head):
+        return
+    # The scheduled workflow has to land on the default branch before its
+    # first run. Only the automation files may differ from the signed release.
+    require(actions and master == os.environ.get('GITHUB_SHA'), '远端 master 与线上版本不符')
+    ancestors(live_commit, master)
+    changed = git('diff', '--no-renames', '--name-only', live_commit, master).splitlines()
+    require(changed and set(changed) <= {
+        '.github/workflows/weekly-publish.yml', '.github/weekly-actions.txt',
+        'scripts/weekly-publish.py', 'scripts/weekly-actions.py', 'scripts/test-weekly-actions.py',
+    }, 'master 存在发刊自动化以外的未上线改动')
 
 
 def count_articles(issue):
@@ -252,6 +267,11 @@ def execute(args,report):
     head = git('rev-parse','HEAD')
     guard(head)
     replay = args.replay
+    actions = getattr(args, 'actions_dir', None)
+    if actions:
+        require(os.environ.get('GITHUB_EVENT_NAME') == 'schedule' and
+                os.environ.get('GITHUB_REF') == 'refs/heads/master' and
+                os.environ.get('GITHUB_RUN_ATTEMPT') == '1', '仅允许周一定时任务首次执行')
     commit = replay or head
     require(re.fullmatch('[0-9a-f]{40}',commit),'必须指定完整提交')
     report.update(commit=commit,mode='replay' if replay else 'weekly',stage='preflight')
@@ -263,11 +283,13 @@ def execute(args,report):
             report.update(status='deferred')
             return
     dev,master = remote()
+    if actions:
+        require((dev,master) == (head,os.environ['GITHUB_SHA']), '构建后分支发生变化')
     ancestors(dev,head)
     ancestors(master,commit)
     ancestors(commit,head)
     old_hash,marker = live()
-    previous_path = previous(old_hash,marker)
+    previous_path = previous(old_hash,marker,actions/'previous.json' if actions else None)
     old = read(previous_path)
     if replay:
         issue = marker['issue']
@@ -282,7 +304,7 @@ def execute(args,report):
         require(report['count']>=7,'演练期不满足篇数要求')
     else:
         m.check_order(marker['issue'],issue)
-        require(master in (marker['commit'],head),'远端 master 与线上版本不符')
+        check_master(marker['commit'],master,head,bool(actions))
         require(git('ls-files','--',issue+'.md')==issue+'.md','待发布正文未提交')
     require(git('diff','--name-only',marker['commit'],commit,'--','.local-secrets','.weekly-local','docs/weekly-production.md')=='','私有材料不得发布')
     report.update(previous=marker['commit'],url='https://frontend-weekly.com/'+issue+'.html')
@@ -291,10 +313,13 @@ def execute(args,report):
     if master!=commit:
         git('push','--dry-run','--atomic','origin',head+':refs/heads/dev',commit+':refs/heads/master')
     # Stage immutable files before publishing. A lost POST response is never retried.
-    with workspace() as tmp:
+    with (nullcontext(actions) if actions else workspace()) as tmp:
         folder = Path(tmp).resolve()/'out'
         report['stage']='build'
-        if replay:
+        if actions:
+            # Never execute a VitePress build with the production key available.
+            run('node','scripts/check-issue.mjs',issue,'--built',folder/'dist')
+        elif replay:
             prepare_replay(folder,commit,issue)
         else:
             run(sys.executable,'-B','scripts/weekly-monday.py','prepare','--dir',folder)
@@ -353,6 +378,7 @@ def main():
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--replay',metavar='SHA',help='explicit, same-content production rehearsal')
     mode.add_argument('--verify',metavar='SHA',help='read back an archived attempt, no writes to production')
+    mode.add_argument('--actions-dir',type=Path,help='validated inputs from the unsigned GitHub Actions build')
     parser.add_argument('--preflight',action='store_true',help='stop before pushing or publishing')
     parser.add_argument('--used-mib',type=float,help='fresh panel usage, otherwise conservative inventory estimate')
     args=parser.parse_args()
