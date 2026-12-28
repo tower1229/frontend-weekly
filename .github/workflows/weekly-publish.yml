@@ -1,0 +1,100 @@
+name: 前端周刊周一发布
+
+on:
+  schedule:
+    - cron: '30 0 * * 1' # 北京时间每周一 08:30
+  workflow_dispatch: {} # 仅预检，任何日期都不会发刊
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-production
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'tower1229/frontend-weekly' &&
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'schedule' && github.run_attempt == 1 && vars.WEEKLY_PUBLISH_ENABLED == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      head: ${{ steps.select.outputs.head }}
+      ready: ${{ steps.select.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: 检查 dev 稿件及发布工具
+        id: select
+        run: python3 -B scripts/weekly-actions.py select
+      - name: 重建上期清单，定时任务另行构建待发版本
+        if: steps.select.outputs.ready == 'true'
+        run: |
+          corepack yarn install --frozen-lockfile --non-interactive
+          python3 -B scripts/weekly-actions.py build
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: steps.select.outputs.ready == 'true'
+        with:
+          name: weekly-input
+          path: ${{ runner.temp }}/weekly-input/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: weekly-production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: 独立校验两个分支并准备浏览器
+        env:
+          EXPECTED_DEV: ${{ needs.prepare.outputs.head }}
+        run: |
+          python3 -B scripts/weekly-actions.py select
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          command -v google-chrome
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: weekly-input
+          path: ${{ runner.temp }}/weekly-input
+      - name: 手动运行只检查签名和线上状态，周一定时运行才发刊
+        env:
+          WEEKLY_SIGNING_KEY: ${{ secrets.WEEKLY_SIGNING_KEY }}
+          PLAYWRIGHT_CORE: ${{ runner.temp }}/browser/node_modules/playwright-core
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${WEEKLY_SIGNING_KEY:?请先配置 weekly-production 的签名私钥}"
+          umask 077
+          mkdir .local-secrets
+          key=.local-secrets/weekly-production-signing-v2.pem
+          trap 'rm -f -- "$key"; rmdir .local-secrets' EXIT
+          printf '%s\n' "$WEEKLY_SIGNING_KEY" > "$key"
+          unset WEEKLY_SIGNING_KEY
+          openssl pkey -in "$key" -passin pass: -check -noout
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) python3 -B scripts/weekly-actions.py check ;;
+            schedule) python3 -B scripts/weekly-publish.py --actions-dir "$RUNNER_TEMP/weekly-input" ;;
+            *) exit 1 ;;
+          esac
