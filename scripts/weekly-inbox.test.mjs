@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parse } from 'yaml'
-import { articleIndex, parseSelection, readInbox, verifiedSelections } from './submission-inbox.mjs'
+import { articleIndex, parseSelection, readInbox, readInboxWithGh, verifiedSelections } from './submission-inbox.mjs'
 import { executeIntake } from './weekly-inbox.mjs'
 import { readSubmission } from './issue-content.mjs'
 
@@ -64,10 +64,27 @@ test('只访问指定 GitHub 公开接口，排除 PR、已关闭和非投稿条
 
 test('不完整、重复或仓库不符的收件清单必须失败，不能当作零投稿', async () => {
   await assert.rejects(readInbox(async () => new Response('', { status: 403 })), /HTTP 403/)
+  await assert.rejects(readInbox(async () => new Response('', {
+    status: 403, headers: { 'x-ratelimit-remaining': '0' },
+  })), /匿名读取额度已用完/)
   await assert.rejects(readInbox(async () => Response.json({})), /格式异常/)
   await assert.rejects(read([{ ...rows[0], html_url: 'https://other.example.org/issues/23' }]), /仓库/)
   await assert.rejects(read([rows[0], rows[0]]), /清单变化/)
   await assert.rejects(read(Array(100).fill(issue(55, null, '反馈'))), /读取上限/)
+})
+
+test('显式选用已有 GitHub CLI 登录仍只读同一个接口，核对版本一致且失败不泄露诊断', async () => {
+  const result = await readInboxWithGh((program, args, options) => {
+    assert.equal(program, 'gh')
+    assert.deepEqual(args, ['api', '--hostname', 'github.com', '--method', 'GET',
+      '/repos/tower1229/frontend-weekly/issues?state=open&sort=created&direction=asc&per_page=100&page=1'])
+    assert.equal(options.env.GH_PROMPT_DISABLED, '1')
+    assert.equal(options.stdio[0], 'ignore')
+    return { status: 0, stdout: Buffer.from(JSON.stringify(rows)) }
+  })
+  assert.deepEqual(result, await read())
+  await assert.rejects(readInboxWithGh(() => ({ status: 1, stderr: 'private-diagnostic' })),
+    error => /GitHub CLI 读取失败/.test(error.message) && !error.message.includes('private-diagnostic'))
 })
 
 test('表单字段拒绝多链接、非网页、凭据和本机地址，不从推荐理由补链接', async () => {

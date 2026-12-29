@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isNext, readEditions } from './editions.mjs'
 import { articleIdentity, requireThat } from './issue-input.mjs'
-import { articleIndex, readInbox, readingRows, verifiedSelections } from './submission-inbox.mjs'
+import { articleIndex, readInbox, readInboxWithGh, readingRows, verifiedSelections } from './submission-inbox.mjs'
 import { mergeSelections } from './submission-draft.mjs'
 import { syncDraft } from './submission-sync.mjs'
 
@@ -69,9 +69,11 @@ export async function executeIntake(mode, input, state, { reading = false, read 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
     const [mode, ...extra] = process.argv.slice(2)
-    const reading = extra.length === 1 && extra[0] === '--reading'
-    requireThat((!extra.length || reading) && ['list', 'plan', 'apply'].includes(mode),
-      '用法：node scripts/weekly-inbox.mjs list|plan|apply [--reading]，核读数据从标准输入传入')
+    const [option] = extra
+    requireThat(extra.length <= 1 && [undefined, '--reading', '--gh'].includes(option) && ['list', 'plan', 'apply'].includes(mode),
+      '用法：node scripts/weekly-inbox.mjs list|plan|apply [--reading|--gh]，核读数据从标准输入传入')
+    const reading = option === '--reading'
+    const read = option === '--gh' ? readInboxWithGh : readInbox
     const root = fileURLToPath(new URL('..', import.meta.url))
     let input
     if (mode !== 'list' || reading) {
@@ -81,7 +83,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
         throw new Error('选稿数据须为有效的 JSON，未开始入稿')
       }
     }
-    const result = await executeIntake(mode, input, workspace(root), { reading })
+    const result = await executeIntake(mode, input, workspace(root), { reading, read })
     console.log(JSON.stringify(result, null, 2))
   } catch (error) {
     console.error(error.message)

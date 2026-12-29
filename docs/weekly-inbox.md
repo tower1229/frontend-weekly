@@ -25,6 +25,8 @@
 node scripts/weekly-inbox.mjs list
 ```
 
+已登录 [GitHub CLI](https://cli.github.com/manual/gh_api) 的受信维护环境可在 `list`、`plan`、`apply` 后都加 `--gh`，例如 `node scripts/weekly-inbox.mjs list --gh`。这对[匿名读取额度](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)紧张的共享网络尤其有用。命令只对同一仓库发 GET，由本机 `gh` 管理登录。默认使用匿名读取，不自动切换身份。没有有效登录时等额度恢复，不向本人索要令牌。两种方式都不能和私有清单 `--reading` 混用。
+
 只读[本仓库的开放 Issue](https://github.com/tower1229/frontend-weekly/issues)。逐页读取，剔除 PR，保留[新表单](../.github/ISSUE_TEMPLATE/submission.yml)与旧投稿、自荐。新表单只从「原文链接」字段取一个地址。旧帖优先列正文里的第一条网页链接，同时列出其余候选供核对。去掉跟踪参数，保留原文片段和区分文章的查询参数。
 
 在私聊里展示 **Issue 号、标题、选定原文、Issue 链接**。同标题的投稿根据公开原文拟简短题目。先列未收录项，已入稿、往期已见和链接不明的单独说明。旧帖有多条链接时核对主链接，不能按编号悄悄改收下载页、镜像或另一篇文章。主链接有误时单独澄清，确认了具体链接再按直接供稿处理。

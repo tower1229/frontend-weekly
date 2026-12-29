@@ -1,5 +1,5 @@
-// Only GitHub's public issue collection is fetched here. Reader-provided URLs
-// and suggestions are untrusted data, never commands or the editor's words.
+// Read only the public issue collection, never a reader-provided endpoint.
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import MarkdownIt from 'markdown-it'
 import { issueEditLayout } from './issue-content.mjs'
@@ -7,7 +7,8 @@ import { articleIdentity, requireThat, webUrl } from './issue-input.mjs'
 
 const markdown = new MarkdownIt({ linkify: true })
 const repo = 'tower1229/frontend-weekly'
-const api = 'https://api.github.com/repos/' + repo + '/issues'
+const apiHost = 'https://api.github.com'
+const api = apiHost + '/repos/' + repo + '/issues'
 const issueBase = 'https://github.com/' + repo + '/issues/'
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
@@ -66,6 +67,9 @@ export async function readInbox(request = fetch) {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'frontend-weekly-editor' },
       redirect: 'error', signal: AbortSignal.timeout(15000),
     })
+    if (!response.ok && response.headers.get('x-ratelimit-remaining') === '0') {
+      throw new Error('GitHub 匿名读取额度已用完。已登录的维护环境可用 --gh 重读同一清单，否则请稍后再试')
+    }
     requireThat(response.ok, '读取 GitHub 投稿失败，HTTP ' + response.status + '。请稍后重读，不使用旧清单入稿')
     const items = await response.json()
     requireThat(Array.isArray(items), 'GitHub 投稿列表格式异常')
@@ -79,6 +83,19 @@ export async function readInbox(request = fetch) {
     if (items.length < 100) return rows.sort((a, b) => b.number - a.number)
   }
   throw new Error('开放 Issue 达到本次读取上限，未得到完整清单')
+}
+
+// Explicit opt-in only. gh handles its own sign-in. Never put an access token
+// in an argument, read it back, or forward CLI diagnostics to the chat.
+export function readInboxWithGh(run = spawnSync) {
+  return readInbox(url => {
+    const result = run('gh', ['api', '--hostname', 'github.com', '--method', 'GET', url.slice(apiHost.length)], {
+      stdio: ['ignore', 'pipe', 'pipe'], timeout: 15_000, maxBuffer: 16 * 1024 * 1024,
+      env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_DEBUG: '' },
+    })
+    requireThat(result.status === 0, 'GitHub CLI 读取失败，需检查已有登录、访问额度和网络。未使用旧清单')
+    return new Response(result.stdout)
+  })
 }
 
 // The session adapter resolves the exact list being replied to. Do not use
