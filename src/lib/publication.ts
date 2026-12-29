@@ -19,7 +19,7 @@ async function dimensions(photo?: Omit<Cover, 'width' | 'height'>): Promise<Cove
   if (!photo) return undefined
   const path = photo.src.split('?')[0]
   if (!/^\/img\/(?:bing|covers)\/[\w.-]+$/.test(path)) throw new Error('封面路径无效 ' + photo.src)
-  const { width, height } = await sharp(resolve(root, 'public' + path)).metadata()
+  const { autoOrient: { width, height } } = await sharp(resolve(root, 'public' + path)).metadata()
   if (!width || !height) throw new Error('封面尺寸无效 ' + photo.src)
   return { ...photo, width, height }
 }

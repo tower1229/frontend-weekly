@@ -108,16 +108,20 @@ async function latestFromHome(page) {
   return href
 }
 
-async function checkCover(page, expectedSource) {
+async function checkCover(page, expectedSource, edgeSite = false) {
   const images = page.locator('main img')
   const cover = images.first()
   await cover.waitFor({ state: 'visible' })
   const rendered = await cover.evaluate(async (image) => {
     await image.decode()
-    return { src: image.src, width: image.naturalWidth }
+    const choices = image.srcset.split(', ').filter(Boolean).map(item => new URL(item.split(' ')[0], image.baseURI).href)
+    return { src: image.src, width: image.naturalWidth, selected: image.currentSrc, choices }
   })
   assert(rendered.width > 0)
-  assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'), expectedSource ?? rendered.src.replace(preview, primary))
+  assert(rendered.choices.includes(rendered.selected), '封面没有选用已验证的资源')
+  assert.equal(new URL(rendered.selected).origin, new URL(rendered.src).origin)
+  const share = edgeSite ? expectedSource.replace(secondary, primary) : expectedSource
+  assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'), share ?? rendered.src.replace(preview, primary))
   if (expectedSource) {
     assert.equal(rendered.src, expectedSource)
     for (const image of await images.all()) {
@@ -130,7 +134,7 @@ async function checkCover(page, expectedSource) {
         await element.decode()
         return element.src
       })
-      assert.equal(new URL(src).origin, media)
+      assert.equal(new URL(src).origin, edgeSite ? new URL(page.url()).origin : media)
     }
   }
 }
@@ -166,7 +170,8 @@ async function localSmoke(browser, directory) {
   }
 }
 
-export async function productionSmoke(browser, issue, marker, count, localRoute) {
+export async function productionSmoke(browser, issue, marker, count, localRoute, provider = 'aliyun') {
+  assert(['edge', 'aliyun'].includes(provider))
   const { edge } = JSON.parse(await readFile(marker, 'utf8'))
   assert(typeof edge?.image === 'string' && new URL(edge.image).origin === media, '发布回执缺少静态域封面')
   const context = await browser.newContext({ serviceWorkers: 'block' })
@@ -193,7 +198,10 @@ export async function productionSmoke(browser, issue, marker, count, localRoute)
       const heading = page.getByRole('heading', { level: 1 })
       await heading.waitFor()
       if (!modern) assert.match(await heading.innerText(), new RegExp(title + ' 期'))
-      await checkCover(page, edge.image)
+      const onEdge = provider === 'edge'
+      const path = new URL(edge.image).pathname.replace(/^\/media\/[a-f0-9]{64}/, '')
+      assert(path.startsWith('/img/bing/'))
+      await checkCover(page, onEdge ? new URL(path, page.url()).href : edge.image, onEdge)
       const edition = (await page.locator('main .edition-content').count()) > 0
       const entries = page.locator(edition ? 'main .edition-entry' : 'main li > a:first-child')
       assert.equal(await entries.count(), count)
@@ -226,7 +234,7 @@ async function main([mode, input, count, ...extra]) {
   const browser = await openChrome()
   try {
     if (local) await localSmoke(browser, input)
-    if (online) await productionSmoke(browser, mode, input, Number(count))
+    if (online) await productionSmoke(browser, mode, input, Number(count), undefined, process.env.WEEKLY_TARGET)
     if (check) console.log('Chrome 可启动')
   } finally {
     await browser.close()

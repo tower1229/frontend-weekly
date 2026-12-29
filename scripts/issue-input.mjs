@@ -1,9 +1,12 @@
-// Parse editorial metadata and validate the local Bing cover without any network requests.
-import { readFile, realpath, stat } from "node:fs/promises";
+// Parse editorial metadata and validate local images without network requests.
+import { createHash } from "node:crypto";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { load } from "cheerio";
 import MarkdownIt from "markdown-it";
 import sharp from "sharp";
 import { parseDocument } from "yaml";
+import legacyMedia from "../content/legacy-media.json" with { type: "json" };
 
 const coverPattern = /^\/img\/bing\/(\d{8})\.(jpe?g|png|webp)$/i;
 const bingHosts = new Set(["bing.com", "www.bing.com", "cn.bing.com"]);
@@ -141,4 +144,109 @@ export async function verifyCover(cover, root, releaseTime) {
   requireThat(format === extension.toLowerCase().replace(/^jpg$/, "jpeg"),
     `本地必应封面扩展名与实际图片格式不一致 ${src}`);
   return { src, alt, href, credit };
+}
+
+const siteHosts = new Set(["frontend-weekly.com", "www.frontend-weekly.com", "static.frontend-weekly.com"]);
+const illustrationPrefix = "/img/issues/";
+const illustrationName = /^[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/;
+const priorDigests = new Set(Object.values(legacyMedia));
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const jpegSignature = Buffer.from([0xff, 0xd8, 0xff]);
+
+function scopedIllustration(value, issue, isImage) {
+  const url = URL.parse(value, `https://frontend-weekly.com/${issue}.html`);
+  requireThat(url, "正文媒体地址无效 " + value);
+  if (!siteHosts.has(url.hostname.replace(/\.$/, ""))) {
+    requireThat(!isImage || url.protocol === "https:" || url.protocol === "http:", "正文图片不允许内嵌数据或特殊协议");
+    return;
+  }
+
+  // URL resolves dot segments and backslashes. Check the original spelling as
+  // well so an alias cannot bypass the literal-path comparison.
+  const path = decodeURIComponent(url.pathname);
+  const spelling = decodeURIComponent(value.split(/[?#]/, 1)[0]).replaceAll("\\", "/");
+  const scope = /(?:^|\/)img(?:\/|%2f)issues(?:\/|%2f)/i;
+  if (scope.test(path) || scope.test(spelling)) {
+    const prefix = illustrationPrefix + issue + "/";
+    requireThat(value === path && path.startsWith(prefix) && illustrationName.test(path.slice(prefix.length)),
+      "本期插图须使用独占目录下的原始路径 " + value);
+    return path;
+  }
+
+  const media = path.startsWith("/img/") || /^\/(?:assets\/img|media)\//.test(path);
+  if (isImage || media) {
+    requireThat(path.startsWith("/img/") && Object.hasOwn(legacyMedia, path),
+      "正文媒体不在历史清单或本期插图目录中 " + value);
+  }
+}
+
+/** Return the current issue's inert, canonical image references from public HTML. */
+export function illustrationReferences(html, issue) {
+  const $ = load(html, null, false);
+  const images = new Set();
+  const names = new Set();
+  const links = new Set();
+  $("img[src],a[href]").each((_, element) => {
+    const isImage = element.name === "img";
+    const link = scopedIllustration($(element).attr(isImage ? "src" : "href"), issue, isImage);
+    if (!link) return;
+    if (isImage) {
+      const name = link.toLowerCase();
+      requireThat(!names.has(name), "本期插图重复引用 " + link);
+      names.add(name);
+      images.add(link);
+    } else {
+      links.add(link);
+    }
+  });
+  for (const link of links) requireThat(images.has(link), "本期插图只有链接，没有正文图片引用 " + link);
+  return [...images].sort();
+}
+
+export async function verifyIllustrations(html, issue, root) {
+  const paths = illustrationReferences(html, issue);
+  const prefix = illustrationPrefix + issue + "/";
+  const folder = join(await realpath(root), "public/img/issues", issue);
+  const names = new Set(paths.map(path => path.slice(prefix.length)));
+
+  let entries;
+  try {
+    const resolved = await realpath(folder);
+    requireThat(resolved === folder, "本期插图目录必须是仓库内的普通目录");
+    entries = await readdir(folder, { withFileTypes: true });
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    entries = [];
+  }
+
+  for (const entry of entries) {
+    requireThat(entry.isFile() && names.has(entry.name), "本期插图存在未引用或非普通文件 " + prefix + entry.name);
+  }
+  const existing = new Set(entries.map(entry => entry.name));
+  const digests = new Set();
+  const illustrations = [];
+  for (const path of paths) {
+    const name = path.slice(prefix.length);
+    requireThat(existing.has(name), "本期插图文件缺失 " + path);
+    const data = await readFile(join(folder, name));
+    const extension = name.split(".").at(-1).replace(/^jpg$/, "jpeg");
+    const matchesHeader = extension === "png" ? data.subarray(0, 8).equals(pngSignature)
+      : extension === "jpeg" ? data.subarray(0, 3).equals(jpegSignature)
+      : data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP";
+    requireThat(matchesHeader, "本期插图扩展名与实际图片格式不一致 " + path);
+    let format;
+    try {
+      const picture = sharp(data, { failOn: "warning", animated: true });
+      ({ format } = await picture.metadata());
+      if (format === extension) await picture.stats();
+    } catch {
+      throw new Error("本期插图无法解码 " + path);
+    }
+    requireThat(format === extension, "本期插图扩展名与实际图片格式不一致 " + path);
+    const sha256 = createHash("sha256").update(data).digest("hex");
+    requireThat(!digests.has(sha256) && !priorDigests.has(sha256), "本期插图内容重复 " + path);
+    digests.add(sha256);
+    illustrations.push({ path, bytes: data.length, sha256 });
+  }
+  return illustrations;
 }

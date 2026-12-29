@@ -2,7 +2,7 @@
 
 送给开发者的每周一小时阅读清单。这里保存原「前端周刊」的 Markdown 原稿、网址和封面，也支持带作者评论的推荐、手记、项目和备忘。
 
-[阅读周刊](https://frontend-weekly.com/) · [维护指南](AGENTS.md) · [改版计划](docs/astro-upgrade-plan.md) · [离线验收记录](docs/astro-acceptance.md) · [切换与恢复](docs/astro-operations.md)
+[阅读周刊](https://frontend-weekly.com/) · [维护指南](AGENTS.md) · [改版计划](docs/astro-upgrade-plan.md) · [离线验收记录](docs/astro-acceptance.md) · [部署与切换](docs/weekly-v31.md)
 
 欢迎[推荐文章、工具或项目](https://github.com/tower1229/frontend-weekly/issues/new?template=submission.yml)。每次提交一个公开链接，推荐理由选填。投稿会公开出现在 GitHub Issues，编辑选读后决定是否收录。
 
@@ -21,10 +21,10 @@ corepack yarn dev
 
 ## 编一期周刊
 
-维护者可以在授权私聊中[查看投稿并按编号选稿](docs/weekly-inbox.md)。回复「收 25、23」批量收稿，或用「25. 我的评论」给选文附上自己的看法。新表单和收稿命令按[切换流程](docs/astro-operations.md)启用。
+维护者可以在授权私聊中[查看投稿并按编号选稿](docs/weekly-inbox.md)。回复「收 25、23」批量收稿，或用「25. 我的评论」给选文附上自己的看法。Dots、今日待读、Stella 遇到带评内容时先列候选，确认一次再入稿。
 
 1. 先看 [AGENTS.md](AGENTS.md) 和未发稿。收稿时按内容自动归类，栏名和顺序保存在 Markdown。没有自然分组可以直接列文。构建不会调用模型或替作者改写观点。
-2. 新刊必须有当周必应图片、图注、摄影署名和对应来源。旧刊保留原文与原许可。在标题下写选文，作者评论用普通段落，备用导读用引用块。只写导读也可以。
+2. 新刊必须有当周必应图片、图注、摄影署名和对应来源。正文可附[本期插图](docs/weekly-illustrations.md)。旧刊保留原文与原许可。在标题下写选文，作者评论用普通段落，备用导读用引用块。只写导读也可以。
 3. 每个栏目内，有评论的选文按原顺序排在前面。页面、搜索和 RSS 对每篇只取一种公开文字，评论优先。删去评论后原导读自动恢复。
 4. 先查稿件再预览。例子用 `node scripts/check-issue.mjs 2027/phase-1 --date 2027-01-04 --json`。内容达标且缺封面会给出错误。空稿和 `hold: true` 会顺延。登记操作由发刊工具完成。
 
@@ -36,11 +36,12 @@ corepack yarn dev
 | `node --test scripts/weekly-inbox.test.mjs scripts/submission-*.test.mjs` | 投稿表单、编号选稿、跨入口补评、临时仓库推送与读回，全部离线 |
 | `corepack yarn test` | 核稿、工作流、调度、全站构建、旧链接与原文、搜索清单、Edge 读回模拟和阿里云 ZIP |
 | `corepack yarn test:browser` | 本机 Chrome、实际 HTTP 路由、模拟双域、Pages 项目子路径、无脚本、断图、断字库、搜索、无障碍、归档选图、多档宽度及截图 |
-| `corepack yarn test:release` | 上述检查及 PHP 入口、签名接收与恢复。需要 Chrome、PHP 8.1+ 的 ZipArchive 和 OpenSSL、系统 openssl。用 `PHP_BIN` 选择 PHP，用 `WEEKLY_PREVIOUS_ARCHIVE` 指向真实旧包，否则旧站恢复只测样本 |
+| `corepack yarn test:release` | 上述检查及 PHP 入口、签名接收与恢复。需要 Chrome、PHP 8.1+ 的 ZipArchive 和 OpenSSL、系统 openssl。用 `PHP_BIN` 选择 PHP，用 `WEEKLY_PREVIOUS_ARCHIVE` 指向真实旧包并用 `WEEKLY_PREVIOUS_INVENTORY` 配对该版清单，否则缺少旧包时只测恢复样本 |
 | `corepack yarn legacy:verify` | 从已锁定的 v2 ZIP 和 Git 历史复核首轮迁移基线。设计文件在本机时同时核对指纹 |
 | `WEEKLY_EXERCISE_PREVIEW=1 corepack yarn test:rehearsal` | 需干净版本和 v2 旧包。只对临时文件协议远端演练首次迁移和跨年，投递与线上读回用替身 |
 | `corepack yarn test:performance` | 用本机 Chrome 和同一 v2 归档对比冷启动。先构建，结果在 `.weekly-review/performance.json` |
+| `node scripts/measure-weekly.mjs --current` | 用当前构建离线检查移动端 1/2/3 倍屏和桌面 1/2 倍屏的实际封面、首屏资源与搜索开启，保存到 `.weekly-review/performance-current.json` |
 
-`dist/` 是静态构建输出。`node scripts/check-site.mjs dist --report` 导出逐页对照和纯 HTML 抽取结果。`.weekly-review/` 仅留本机证据。`.weekly-local/` 保存非公开归档。二者、草稿、接收器、测试样例及设计源文件都不进入站点。改版分支可以随时验证，上线另按[操作说明](docs/astro-operations.md)执行。
+`dist/` 是静态构建输出。`node scripts/check-site.mjs dist --report` 导出逐页对照和纯 HTML 抽取结果。`.weekly-review/` 仅留本机证据。`.weekly-local/` 保存非公开归档。二者、草稿、接收器、测试样例及设计源文件都不进入站点。发布目标可选腾讯云 Edge 或阿里云。切换部署、原期技术更新与常规发刊分开执行，详见[操作说明](docs/weekly-v31.md)。
 
 GitHub Pages 单独使用 `node scripts/pages-mirror.mjs dist pages-dist` 生成的镜像，输出目录必须尚未创建。站内链接和搜索适配 `/frontend-weekly/`，镜像页面带 `noindex`，规范网址、分享信息和订阅内容仍指向主站。正式构建和签发始终读取原始 `dist/`。

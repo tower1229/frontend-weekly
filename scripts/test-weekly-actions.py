@@ -74,7 +74,8 @@ class WeeklyActions(unittest.TestCase):
                 patch.object(p.m,'editorial') as editorial,patch.object(p,'prepare_replay') as site_build, \
                 patch.object(p.direct,'publish') as issuer:
             a.prepare_check(folder)
-            a.check(folder)
+            with self.assertRaisesRegex(ValueError,'保持停发'):
+                a.check(folder)
             previous_build.assert_called_once_with(folder,inspection['current'],receipt)
             inspect.assert_called_once_with(False)
             live.assert_called_once_with(inspection)

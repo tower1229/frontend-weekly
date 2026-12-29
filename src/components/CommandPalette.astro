@@ -69,6 +69,7 @@ const { recentIssues } = Astro.props;
     let revision = 0;
     let timer: number | undefined;
     let returnFocus: HTMLElement | undefined;
+    const unavailable = '搜索暂不可用，可继续浏览历史归档。';
 
     function renderHit(result: PagefindResult) {
       const section = result.sub_results?.find((item) => item.url.includes('#') && item.title);
@@ -119,6 +120,8 @@ const { recentIssues } = Astro.props;
 
     const openSearch = (from?: HTMLElement) => {
       if (!dialog.open) {
+        ++revision;
+        window.clearTimeout(timer);
         const active = document.activeElement;
         returnFocus = from ?? (active instanceof HTMLElement && active !== document.body ? active : trigger);
         restoreRecent();
@@ -131,25 +134,40 @@ const { recentIssues } = Astro.props;
     };
 
     const search = async (query: string, request: number) => {
+      const isCurrent = () => dialog.open && request === revision;
       try {
         pagefind ??= (import(/* @vite-ignore */ loaderUrl) as Promise<Pagefind>).catch((error: unknown) => {
           pagefind = undefined;
           throw error;
         });
         const index = await pagefind;
-        if (request !== revision) return;
+        if (!isCurrent()) return;
         const response = await index.search(query);
-        if (request !== revision) return;
-        const matches = response?.results ?? [];
-        const items = await Promise.all(matches.slice(0, 8).map((item) => item.data()));
-        if (request !== revision) return;
+        if (!isCurrent()) return;
+        const matches = response?.results.slice(0, 8) ?? [];
+        const rankedRows: (HTMLLIElement | undefined)[] = [];
+        const details = await Promise.allSettled(matches.map(async (item, rank) => {
+          const detail = await item.data();
+          if (!isCurrent()) return;
+          const row = renderHit(detail);
+          if (!row) return;
 
-        const rows = items.map(renderHit).filter((item): item is HTMLLIElement => item !== null);
-        results.replaceChildren(...rows);
-        status.textContent = rows.length ? '相关内容' : '没有找到相关文章，换一个词试试。';
+          // Insert by the index's rank without moving an existing focused link.
+          const followingRow = rankedRows.slice(rank + 1).find((candidate) => candidate !== undefined);
+          results.insertBefore(row, followingRow ?? null);
+          rankedRows[rank] = row;
+          if (results.childElementCount === 1 && matches.length > 1) status.textContent = '正在加载更多结果…';
+        }));
+        if (!isCurrent()) return;
+
+        const failed = details.some((detail) => detail.status === 'rejected');
+        if (results.childElementCount) {
+          status.textContent = failed ? '相关内容（部分结果未能加载）' : '相关内容';
+        } else {
+          status.textContent = failed ? unavailable : '没有找到相关文章，换一个词试试。';
+        }
       } catch {
-        if (request !== revision) return;
-        status.textContent = '搜索暂不可用，可继续浏览历史归档。';
+        if (isCurrent()) status.textContent = unavailable;
       }
     };
 
@@ -175,6 +193,7 @@ const { recentIssues } = Astro.props;
       if (event.target === dialog) dialog.close();
     });
     dialog.addEventListener('close', () => {
+      if (dialog.open) return;
       viewport?.removeEventListener('resize', fitSearch);
       viewport?.removeEventListener('scroll', fitSearch);
       dialog.style.removeProperty('--view-top');

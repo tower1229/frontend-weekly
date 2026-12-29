@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { load } from "cheerio";
-import { attribution, draft, entry, link, makeCover, submissionFixture, title } from "./issue-fixtures.mjs";
+import sharp from "sharp";
+import { attribution, draft, entry, imageDirectory, link, makeCover, submissionFixture, title } from "./issue-fixtures.mjs";
 
 const { inspect } = await submissionFixture();
 
@@ -57,7 +60,7 @@ test("空稿、封面、元数据、标题、链接地址、图片说明和通�
     "### " + "长标题".repeat(50),
     "https://example.test/this-link-destination-does-not-count-at-all",
     "[https://example.test/nor-this-one](https://example.test/destination)",
-    "![插图说明" + "插图".repeat(80) + "](/img/article.png)",
+    "![插图说明" + "插图".repeat(80) + "](https://example.invalid/article.png)",
     footer,
   ].join("\n\n");
   const result = await inspect(draft(body, {
@@ -225,7 +228,7 @@ test("手记、项目、备忘、引用、代码和普通列表可与推荐混�
     "起笔之后是独立手记，它可以有多个段落。",
     "第二段和第一段属于同一篇手记。",
     "> 这是一句独立的普通引用。",
-    "![手记插图](/img/notes.png)",
+    "![手记插图](https://example.invalid/notes.png)",
     block,
     "## 混排",
     entry("无评论", "a"),
@@ -246,7 +249,7 @@ test("手记、项目、备忘、引用、代码和普通列表可与推荐混�
   assert.doesNotMatch(result.html, /隐藏备用导读|<script>/);
   const $ = load(result.html, null, false);
   assert.equal($(".edition-note").first().children("p").length, 3);
-  assert.equal($(".edition-note img").attr("src"), "/img/notes.png");
+  assert.equal($(".edition-note img").attr("src"), "https://example.invalid/notes.png");
   assert.equal($(".edition-note code.language-js").text(), "const html = '<script>unsafe()</script>';\n");
   assert.equal($(".edition-project a").attr("href"), "https://example.test/hardware");
   assert.equal($(".edition-memo strong").text(), "备忘：");
@@ -369,4 +372,100 @@ test("实际 Bing 封面沿用旧源格式，无需请求网络", async () => {
   assert.equal(result.status, "ready", result.reason);
   assert.equal(result.cover.src, "/img/bing/20261228.jpg");
   assert.ok(result.cover.credit.startsWith("摄影："));
+});
+
+
+test("只登记实际渲染的当期插图，解码 PNG、JPEG 与 WebP 并保存摘要", async () => {
+  const fixture = await submissionFixture();
+  const prefix = "/img/issues/2027/phase-1/";
+  const folder = join(fixture.root, "public", prefix);
+  const privateFolder = join(fixture.root, "public/img/issues/2027/phase-2");
+  await Promise.all([folder, privateFolder].map(path => mkdir(path, { recursive: true })));
+  const images = [];
+  for (const [index, extension] of ["png", "jpeg", "webp"].entries()) {
+    const asset = `figure-${index}.${extension}`;
+    const bytes = await sharp({ create: { width: 3 + index, height: 3, channels: 3, background: "blue" } })
+      .toFormat(extension).toBuffer();
+    await writeFile(join(folder, asset), bytes);
+    await writeFile(join(privateFolder, asset), bytes);
+    images.push({ path: prefix + asset, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+  }
+  const textSample = ["```html", '<img src="/img/issues/2027/phase-1/example-only.png">', "```"].join("\n");
+  const artwork = images.map(({ path }) => `[![正文插图](${path})](${path})`);
+  const content = [entry("文章"), ...artwork, textSample].join("\n\n");
+  const result = await fixture.inspect(draft(content));
+  assert.equal(result.status, "ready", result.reason);
+  assert.deepEqual(result.illustrations, images);
+  assert.equal(load(result.html)("img").length, 3);
+  assert.doesNotMatch(result.html, /phase-2/);
+});
+
+test("拒绝未引用、格式伪造、解码失败、符号链接和重复插图", async () => {
+  const fixture = await submissionFixture();
+  const prefix = "/img/issues/2027/phase-1/";
+  const folder = join(fixture.root, "public", prefix);
+  await mkdir(folder, { recursive: true });
+  const bytes = await sharp({ create: { width: 4, height: 3, channels: 3, background: "red" } }).png().toBuffer();
+  const body = (...pictures) => draft([entry("文章"), ...pictures.map(name => `![图](${prefix}${name})`)].join("\n\n"));
+  const filename = join(folder, "figure.png");
+  for (const [expected, run] of [
+    [/本期插图文件缺失/, () => fixture.inspect(body("figure.png"))],
+    [/未引用/, async () => {
+      await writeFile(filename, bytes);
+      return fixture.inspect(body());
+    }],
+    [/无法解码/, async () => {
+      await writeFile(filename, bytes.subarray(0, 25));
+      return fixture.inspect(body("figure.png"));
+    }],
+    [/非普通文件/, async () => {
+      await unlink(filename);
+      const previous = join(fixture.root, imageDirectory, "20270104.png");
+      await symlink(previous, filename);
+      return fixture.inspect(body("figure.png"));
+    }],
+    [/实际图片格式/, async () => {
+      await unlink(filename);
+      await writeFile(join(folder, "figure.jpg"), bytes);
+      return fixture.inspect(body("figure.jpg"));
+    }],
+    [/内容重复/, async () => {
+      await unlink(join(folder, "figure.jpg"));
+      await writeFile(filename, bytes);
+      await writeFile(join(folder, "copy.png"), bytes);
+      return fixture.inspect(body("figure.png", "copy.png"));
+    }],
+    [/重复引用/, async () => {
+      await unlink(join(folder, "copy.png"));
+      return fixture.inspect(body("figure.png", "figure.png"));
+    }],
+    [/未引用/, () => fixture.inspect(draft(entry("文章", "article", "这是备用的说明。![隐藏导读插图](" + prefix + "figure.png)", "公开评论。")))],
+  ]) {
+    const result = await run();
+    assert.equal(result.status, "error");
+    assert.match(result.reason, expected);
+  }
+});
+
+test("只允许原始本期路径，拒绝其他期、带参、绝对或编码别名及链接冒充", async () => {
+  const fixture = await submissionFixture();
+  const image = "/img/issues/2027/phase-1/map.png";
+  const urls = [
+    image.replace("phase-1", "phase-2"),
+    image + "?v=2",
+    image + "#map",
+    "../.." + image,
+    "https://www.frontend-weekly.com" + image,
+    "https://static.frontend-weekly.com/media/" + "a".repeat(64) + image,
+    image.replace("/issues/", "/%69ssues/"),
+    image.replace("map.png", "../phase-1/map.png"),
+  ];
+  for (const url of urls) {
+    const result = await fixture.inspect(draft(entry("文章") + "\n\n![图](" + url + ")"));
+    assert.equal(result.status, "error", url);
+    assert.match(result.reason, /本期插图须使用独占目录/, url);
+  }
+  const linkOnly = await fixture.inspect(draft(entry("文章") + "\n\n[附件](" + image + ")"));
+  assert.equal(linkOnly.status, "error");
+  assert.match(linkOnly.reason, /没有正文图片引用/);
 });

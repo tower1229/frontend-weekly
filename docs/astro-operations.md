@@ -1,4 +1,6 @@
-# 切换站点与恢复
+# V3.0 首次迁移与恢复记录
+
+> 本页保留旧站迁移的历史步骤。已完成首次切换的站点请使用 [V3.1 发布与切换](weekly-v31.md)，不要再次运行 `--migrate`。
 
 本页面向有发布权限的维护者。首次迁移只更换站点和发布工具，继续展示已上线的最后一期。下一期单独按[周一流程](../.github/weekly-actions.txt)发刊。[本机验证](astro-acceptance.md)和分支构建均不代表已上线。正式切换线上分支、接收器或调度需要另行确认。
 
@@ -14,7 +16,7 @@
 - 获准窗口内先记录原值，再设 `WEEKLY_PUBLISH_ENABLED=false`，等所有在途任务结束，排除本地和 GitHub 重复调度。保留之前的开关和环境保护。确认 `weekly-production` 只授予受信的 `master`，密钥仅供签名步骤。未经授权，不更改保护、签名材料或定时任务。
 - 确认主域和 www 共用 HTTPS 站点 `htdocs/public`，PHP 有 OpenSSL、ZipArchive、私有同盘目录 `htdocs/.weekly-direct` 的读写权和互斥锁。私有目录只允许所属用户访问。实测单个 1 MiB 请求、请求超时、签名时钟、文件数与响应头。该[云虚拟主机不提供 SSH](https://help.aliyun.com/zh/cloud-web-hosting/product-overview/use-restrictions)。按下文核对目录副本和控制台恢复权限。只有上传权限或缺少可读备份时，停在切换前。
 - 授权人员在可信目录用 `python3 -B deploy/aliyun/direct.py render "$NEW_DIR"` 生成新入口。输出目录事先不存在。核对摘要后分开安装 `/weekly-release-intake-v3.php`，接收器、密钥和主机配置都不入静态包。`python3 -B deploy/aliyun/direct.py inspect` 分别检查两域，验证协议、ZIP、当前回执和写入就绪状态。共存时 v3 拒写。正式转换必须先隔离 v2 入口，确认没有 `v3-pending`，再复核两域 `ready=true`。
-- 主机面板实测用量记为 `USED`，单位 MiB，包含历史包、私有备份、暂存和非站点文件。每次更新仓库变量 `WEEKLY_USED_MIB`。脚本测正向及恢复峰值，两者都须在 200 MiB 内额外留 10 MiB。还须核实空间计费口径、目录开销和平台自有限制。v3 新包限制为压缩 16 MiB、展开 32 MiB、1,500 个文件、单件 8 MiB、路径 240 字节。上期清单请求限 1 MiB。超过任一上限应停发并重新评估。
+- 阿里云接收器在预检和投递时重新读取实际用量，核对私有备份、暂存和其他目录。按[备份与容量预检](aliyun-backup.md)保留回滚余量，同时核实面板计费口径。v3 新包限制为压缩 16 MiB、展开 32 MiB、1,500 个文件、单件 8 MiB、路径 240 字节。上期清单请求限 1 MiB。超过任一上限应停发并重新评估。
 - 保存 EdgeOne 原分支、运行时、构建命令、输出目录与缓存策略。按[平台支持的运行时](https://pages.edgeone.ai/document/build-guide)选择 Node 24.18.0、锁定依赖的 `corepack yarn install --frozen-lockfile --non-interactive --ignore-scripts`、`corepack yarn build` 和 `dist`。平台实际检出提交必须可验证。比对两个环境的图像编码、Pagefind 分片和完整构建摘要。GitHub 发布环境用 Node 24.22.3。非主分支手动运行 [deploy.yml](../.github/workflows/deploy.yml) 时用 24.18.0，保留原始 `dist` 用于同提交逐文件比对，跳过部署。两个环境都检查 `pages-dist` 的项目子路径，只有主分支将该副本交给 Pages。正式分支推进可能先更新镜像，不能据此判定阿里云已切换。
 - 预验 `.html`、`/YYYY/`、`/YYYY/index.html`、中文 PDF、带参数图片、真实 404、CSS、JS、WebP、JSON、RSS、SVG、WASM 和 Pagefind 二进制分片的状态、类型与缓存。Pagefind 的 `*.pagefind`、`*.pf_index`、`*.pf_meta` 和 `*.pf_fragment` 是加载器解析的数据，按原字节提供，避免错误添加 HTTP 压缩标记。HTML、回执和订阅需能及时重新验证，带摘要的资源才长期缓存。确认原 `/img/` 映射可用。运行 `node scripts/legacy-media-rules.mjs --assets-htaccess` 生成仅适用于 `public/assets/.htaccess` 的 72 条精确规则。先检查原配置和所有目标摘要，在获准窗口合并规则，保留 `public/img/.htaccess`。需使用服务器级配置时另选 `--apache`，不要叠加。**签发前**在两域复测旧别名、带参数请求和相邻文件，正式验收会对旧图逐项读回。主站 ZIP 不修改主机路由。
 
@@ -43,7 +45,7 @@ EXPECTED_PROOF="$PROOF" python3 -B scripts/weekly-actions.py prepare-migration -
 对照两份清单、构建 ID、ZIP 和摘要。获准窗口内，先以正常受保护流程将受信 `master` 更新到 `M`，确认 Edge 回执同提交，等待静态域全部旧图与新增媒体就绪。以下预检会读取真实双域和接收器，需要上述授权。检出必须干净且 `HEAD` 与远端 `master` 均为 `M`。预检不推送、不上传，不可视为已经通过完整的 Edge 与发布后检查。
 
 ```sh
-python3 -B scripts/weekly-publish.py --actions-dir "$A" --proof "$PROOF" --migrate "$M" --previous-marker "$OLD" --used-mib "$USED" --preflight
+python3 -B scripts/weekly-publish.py --actions-dir "$A" --proof "$PROOF" --migrate "$M" --previous-marker "$OLD" --preflight
 ```
 
 核对 `preflight_ok` 及主机实测余量。确认域名、分支、源稿与上一版回执未变。**仅在正式签发已获批准且无在途投递时**，使用上述完全相同的参数去掉 `--preflight` 执行一次。工具复核 Edge 及新旧媒体、写入本机投递意图、签发并逐域读回。PHP 完成全包校验和备份才替换文件，回执最后落盘。逐文件替换期间可能短时混用两个版本，保留旧资源。

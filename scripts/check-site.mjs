@@ -4,10 +4,13 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { load } from 'cheerio'
+import sharp from 'sharp'
 import { canonicalPaths, readEditions, publishedYears } from './editions.mjs'
 import { authoredDigest } from './verify-legacy.mjs'
 import { redirects } from './legacy-media-rules.mjs'
 import { inventory, sha, tree, split } from './weekly-edge.mjs'
+import { sealRelease } from './weekly-site-release.mjs'
+import { illustrationReferences } from './issue-input.mjs'
 import { fontAudit } from './check-reader-fonts.mjs'
 
 const baseline = JSON.parse(readFileSync(new URL('../docs/astro-migration-baseline.json', import.meta.url)))
@@ -22,7 +25,16 @@ const [siteDir = 'dist', candidateDir] = parameters
 const reportRows = []
 const dist = resolve(siteDir)
 const receipt = JSON.parse(readFileSync(resolve(dist, 'weekly-edge.json')))
-const { source, edge, aliyun } = split(dist, receipt.commit, mediaOrigin)
+const site = split(dist, receipt.commit, mediaOrigin)
+const { source, edge, aliyun } = site
+for (const path of source.keys()) {
+  // Only versioned code and fonts may enter the immutable Edge cache.
+  if (path.startsWith('_astro/')) {
+    assert.match(path, /^_astro\/(?:serif\.[0-9a-f]{16}\.woff2|[\w.-]+\.[\w-]{8}\.(?:css|js))$/)
+  }
+}
+const identity = sealRelease({ ...site, aliyun: new Map(aliyun) }, editions.at(-1).key)
+assert.deepEqual(JSON.parse(readFileSync(resolve(dist, 'weekly-release.json'))), identity)
 const files = candidateDir ? tree(resolve(candidateDir)) : source
 const fromAliyun = Boolean(candidateDir)
 if (fromAliyun) {
@@ -71,6 +83,26 @@ function originalPath(raw) {
     return '/' + match[2] + url.search
   }
   return decodeURIComponent(url.pathname) + url.search
+}
+
+const thumbnails = new Map()
+function checkSources(image, src, maxWidth, full) {
+  assert(image.attr('sizes') && Number.isInteger(maxWidth) && maxWidth > 0)
+  const candidates = new Map()
+  for (const width of [320, 640, 800, 1100, 1360]) {
+    if (width > 640 && (!full || width >= maxWidth)) continue
+    const file = '/img/previews/' + (width === 640 ? '' : width + '/') + src.slice(5) + '.webp'
+    const actualWidth = Math.min(width, maxWidth)
+    thumbnails.set(file, actualWidth)
+    candidates.set(actualWidth, file)
+  }
+  if (full) candidates.set(maxWidth, src)
+  const actual = image.attr('srcset').split(', ').map(item => {
+    const [url, width] = item.split(' ')
+    if (fromAliyun) assert.equal(new URL(url).origin, mediaOrigin)
+    return [originalPath(url).split('?')[0], width]
+  })
+  assert.deepEqual(actual, [...candidates].map(([width, file]) => [file, width + 'w']), 'Cover variants ' + src)
 }
 
 function checkLegacy(path, $) {
@@ -133,33 +165,24 @@ function checkMeta(path, $) {
     assert.equal(originalPath($('#qq-群-361917044').attr('href')), '/img/a/qq.jpg')
     assert.equal($('footer a[href="https://beian.miit.gov.cn/"]').length, 1)
     const displayed = $('.home-recent .issue-card a.photo-link').map((_, a) => $(a).attr('href')).get()
+    $('.issue-card img').each((_, node) => {
+      const image = $(node)
+      const src = originalPath(image.attr('src')).replace('/img/previews/', '/img/').slice(0, -5)
+      checkSources(image, src, Number(image.attr('width')), false)
+    })
     assert.deepEqual(displayed, editions.slice(-7, -1).reverse().map(r => '/' + r.key + '.html'))
     assert.equal($('.home-lead .primary-link').attr('href'), '/' + editions.at(-1).key + '.html')
   }
   if (path === '/archive.html') {
     const list = json(schema, path)
     assert.equal(list.numberOfItems, editions.length)
-    const thumbnails = $('.archive-entry img').toArray().flatMap(node => {
+    $('.archive-entry img').each((_, node) => {
       const image = $(node)
       const compact = originalPath(image.attr('src'))
       assert(compact.startsWith('/img/previews/320/'))
-      const large = compact.replace('/previews/320/', '/previews/')
-      const variants = image.attr('srcset').split(', ').map(item => {
-        const [url, width] = item.split(' ')
-        if (fromAliyun) assert.equal(new URL(url).origin, mediaOrigin)
-        return [originalPath(url), width]
-      })
-      assert.deepEqual(variants, [[compact, '320w'], [large, '640w']])
+      checkSources(image, compact.replace('/img/previews/320/', '/img/').slice(0, -5), Number(image.attr('width')), false)
       assert.match(image.attr('sizes'), /94px, 146px$/)
-      return [compact, large]
     })
-    const generated = [...source.keys()].filter(path => path.startsWith('img/previews/')).map(path => '/' + path)
-    assert.deepEqual([...new Set(thumbnails)].sort(), generated.sort(), 'Missing or unreferenced thumbnails')
-    for (const src of generated) {
-      const original = src.slice('/img/previews/'.length, -5).replace(/^320\//, '')
-      assert(source.has('img/' + original), 'Missing thumbnail source ' + original)
-      assert.equal(source.get(src.slice(1)).subarray(8, 12).toString(), 'WEBP', src)
-    }
     const targets = $('main a').toArray().map(a => $(a).attr('href')).filter(url => /^\/\d{4}\/.+\.html$/.test(url))
     assert.deepEqual(targets, [...editions].reverse().map(item => '/' + item.key + '.html'))
   }
@@ -194,6 +217,7 @@ function checkMeta(path, $) {
     const image = one('meta[property="og:image"]', 'content')
     assert.equal(one('meta[name="twitter:image"]', 'content'), image)
     assert.equal(originalPath(image), originalPath(cover.attr('src')).split('?')[0], path)
+    checkSources(cover, originalPath(image), Number(cover.attr('width')), true)
     assert(cover.attr('width') && cover.attr('height') && cover.attr('alt'), path)
   }
 }
@@ -226,10 +250,21 @@ function publicArticles($, path) {
   return entries
 }
 
+const expectedIllustrations = new Set()
 const rssExpectations = new Map()
 const fonts = fontAudit(files)
 const submissionUrl = 'https://github.com/tower1229/frontend-weekly/issues/new?template=submission.yml'
 const normalizedText = node => node.text().trim().replace(/\s+/g, ' ')
+async function checkThumbnails() {
+  const generated = [...source.keys()].filter(path => path.startsWith('img/previews/')).map(path => '/' + path)
+  assert.deepEqual([...thumbnails.keys()].sort(), generated.sort(), 'Missing or unreferenced thumbnails')
+  for (const [src, width] of thumbnails) {
+    const image = await sharp(source.get(src.slice(1))).metadata()
+    assert.equal(image.format, 'webp', src)
+    assert.equal(image.width, width, src)
+  }
+}
+
 let legacyLinks = 0
 let compatible = 0
 let indexed = 0
@@ -263,6 +298,9 @@ for (const path of expectedPages) {
   const entries = publicArticles($, path)
   const article = $('main .issue-reading > article')
   if (article.length) {
+    if (!fromAliyun && article.hasClass('edition-content')) {
+      for (const name of illustrationReferences(article.html(), path.slice(1, -5))) expectedIllustrations.add(name.slice(1))
+    }
     rssExpectations.set(httpUrl(path), {
       text: normalizedText(article), entries,
       cover: $('main .issue-cover img').attr('src'),
@@ -300,6 +338,11 @@ for (const path of expectedPages) {
       references.push([path, target, decodeURIComponent(url.hash.slice(1))])
     })
   }
+}
+
+if (!fromAliyun) {
+  const exported = [...source.keys()].filter(name => name.startsWith('img/issues/'))
+  assert.deepEqual(exported.sort(), [...expectedIllustrations].sort(), 'Unregistered or missing issue illustrations')
 }
 
 for (const [from, target, id] of references) {
@@ -356,6 +399,7 @@ const entry = [...files.keys()].find(file => file.endsWith('/pagefind-entry.json
 assert.equal(JSON.parse(get(entry)).languages['zh-cn'].page_count, indexed)
 assert.equal(indexed, editions.length + 2)
 assert.equal(compatible, baseline.counts.headingIds + baseline.counts.vuepressOnlyIds + baseline.counts.devOnlyTargets)
+await checkThumbnails()
 const fontStats = fonts.finish()
 if (report) {
   mkdirSync('.weekly-review', { recursive: true })
@@ -365,7 +409,7 @@ if (report) {
 console.log(JSON.stringify({
   target: fromAliyun ? 'aliyun' : 'static', html: actualPages.length, canonical: primary.size, issues: editions.length,
   anchors: compatible, legacyLinks, checkedReferences: references.length, media: Object.keys(baseline.mediaSha256).length,
-  thumbnails: [...source.keys()].filter(name => name.startsWith('img/previews/')).length,
+  thumbnails: thumbnails.size,
   aliases: routes.length, uniqueTitles: titles.size, uniqueDescriptions: descriptions.size, searchPages: indexed, rss: guids.length,
   ...fontStats,
 }))

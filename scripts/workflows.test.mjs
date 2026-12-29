@@ -68,3 +68,24 @@ test('两种 Node 环境都验证镜像子路径，只有主分支上传转换�
   assert.equal(steps[upload].with.path, "${{ github.ref == 'refs/heads/master' && 'pages-dist' || 'dist' }}")
   assert.equal(pages.jobs.deploy.if, "github.ref == 'refs/heads/master'")
 })
+
+test('Edge 发刊与预检共用目标，不要求阿里云密钥或过期的面板用量', () => {
+  assert.equal(weekly.env.WEEKLY_TARGET, "${{ vars.WEEKLY_TARGET || 'aliyun' }}")
+  for (const job of [preflight, publish]) {
+    const step = job.steps.find(item => item.env?.WEEKLY_SIGNING_KEY)
+    assert.match(step.env.WEEKLY_SIGNING_KEY, /vars\.WEEKLY_TARGET == 'aliyun'.*&& secrets\.WEEKLY_SIGNING_KEY \|\| ''/)
+    assert.equal(step.env.WEEKLY_USED_MIB, undefined)
+    assert.match(step.run, /if \[\[ "\$WEEKLY_TARGET" == edge \]\]; then\s+exec python3 -B scripts\/weekly-/)
+    assert(step.run.indexOf('exec python3') < step.run.indexOf('mkdir .local-secrets'))
+  }
+})
+
+test('Edge 的回执、正文和发现入口须重新验证，仅有版本标识的目录可长缓存', () => {
+  const { headers } = JSON.parse(readFileSync('edgeone.json'))
+  const cache = new Map(headers.map(({source, headers}) => [source, headers.find(row => row.key === 'Cache-Control').value]))
+  assert.equal(cache.size, headers.length)
+  for (const source of ['/', '/*.html', '/20*/', '/weekly-release.json', '/weekly-edge.json', '/rss.xml',
+    '/sitemap.xml', '/robots.txt', '/llms.txt']) assert.match(cache.get(source), /no-cache.*must-revalidate/)
+  const immutable = [...cache].filter(([,value]) => /immutable/.test(value)).map(([key]) => key)
+  assert.deepEqual(immutable.sort(), ['/_astro/*', '/media/*', '/pagefind/*'])
+})

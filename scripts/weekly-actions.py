@@ -6,38 +6,18 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 from tempfile import TemporaryDirectory
 
 p=importlib.import_module('weekly-publish')
 m,git,require=p.m,p.git,p.require
 
 
+media=importlib.import_module('weekly-illustrations')
+technical=importlib.import_module('weekly-technical')
+
+
 def check_inputs(master,head):
-    require(master!=head,'dev 与 master 相同，先核对上次发刊，禁止自动重发')
-    p.ancestors(master,head)
-    draft=None
-    cover=None
-    for entry in git('diff','--raw','--no-renames',master,head).splitlines():
-        fields,path=entry.split('\t',1)
-        parts=fields.split()
-        require(parts[1]=='100644' and parts[-1]=='A','仅接收新增普通文件：'+path)
-        if re.fullmatch(r'[0-9]{4}/phase-[1-9][0-9]*\.md',path):
-            require(draft is None,'存在多个候选期刊')
-            draft=path
-        else:
-            require(cover is None and re.fullmatch(r'public/img/bing/[0-9]{8}\.(?:jpe?g|webp|png)',path),
-                    'dev 有未审核的非稿件改动：'+path)
-            cover=path
-    require(draft,'缺少唯一下一期稿件')
-    issue=draft[:-3]
-    m.check_order(p.registry(master)[-1]['key'],issue)
-    if cover:
-        source=git('show',head+':'+draft)
-        # The editorial inspector verifies the linked cover, its date, image bytes and attribution.
-        first_image=re.search(r'!\[[^\]\n]*\]\((/img/bing/[^)\s]+)\)',source)
-        require(first_image and 'public'+first_image[1]==cover,'新增封面与本期封面不符')
-    return issue
+    return media.check_inputs(master,head,root=p.ROOT)
 
 
 def select(*,editorial=True):
@@ -84,10 +64,26 @@ def rebuild_previous(folder,version,marker):
         shutil.copyfile(p.previous(version,marker,root/'inventory.json'),folder/'previous.json')
 
 
-def build(folder,*,migrate=None,previous_marker=None):
+def build(folder,*,migrate=None,previous_marker=None,update=None,inventory=None,standby=False):
     folder.mkdir(mode=0o700)
     version,marker=public_marker()
-    if migrate:
+    if update:
+        commit=p.require_version(update)
+        head,base=p.remote()
+        require(marker['commit']==base and p.registry(base)[-1]['key']==marker['issue'],'技术更新前 master 与线上不符')
+        issue=marker['issue']
+        if standby:
+            require(p.routes.target()=='edge' and base==commit, '只可从当前 Edge 正式版本同步待机阿里云')
+            technical.check_checkout(commit)
+            version,marker=p.standby_marker()
+            p.ancestors(marker['commit'],commit)
+            require(marker['commit']!=commit,'阿里云已经是当前版本，只做读回')
+            selection=dict(mode='standby',base=base,head=head,commit=commit,issue=issue,
+                           previous=version,date=None)
+        else:
+            selection=technical.selection(base,head,commit,issue,version)
+        require(previous_marker==version,'批准的旧版本回执不符')
+    elif migrate:
         commit=p.require_version(migrate)
         require(previous_marker==version,'批准的上期回执不符')
         require(git('rev-parse','HEAD')==commit,'需检出经审核的纯迁移提交')
@@ -105,14 +101,22 @@ def build(folder,*,migrate=None,previous_marker=None):
         require(date==p.today() and editorial['status']=='ready','期稿或核稿日期已变化')
         commit=p.candidate_commit(head,issue,date)
         selection=dict(mode='weekly',base=base,head=head,commit=commit,issue=issue,date=date,previous=version,count=editorial['count'])
-    rebuild_previous(folder,version,marker)
+    selection['provider']=p.routes.target()
+    if update and inventory:
+        # A signed release identity pins both historical inventories. Changing
+        # the dependency lock must never rebuild old code with new packages.
+        previous=p.previous(version,marker,inventory)
+        shutil.copyfile(previous,folder/'previous.json')
+    else:
+        rebuild_previous(folder,version,marker)
     p.prepare_replay(folder/'out',commit,issue)
-    if migrate:
-        script=("import {load} from 'cheerio'; import {readFileSync} from 'node:fs'; "
-                "const $=load(readFileSync(process.argv[1])); "
-                "console.log($('main .edition-entry').length || $('main li > a:first-child').length)")
-        selection['count']=int(subprocess.check_output(['node','--input-type=module','-e',script,
-            folder/'out/candidate'/(issue+'.html')],cwd=p.ROOT,text=True))
+    count=p.read(folder/'out/candidate/weekly-release.json')['entryCount']
+    require(type(count) is int and count>=0, '站点正文篇数无效')
+    if not (migrate or update):
+        media.check_artifact(base,head,issue,folder,root=p.ROOT)
+        require(count==selection['count'], '站点正文篇数与核稿不符')
+    else:
+        selection['count']=count
     shutil.copyfile(folder/'out/dist/weekly-edge.json',folder/'out/weekly-edge.json')
     p.save(folder/'selection.json',selection)
     proof=p.artifact_proof(folder)
@@ -131,10 +135,11 @@ def intent(folder):
     require(proof==os.environ['WEEKLY_PROOF'],'独立重建摘要不同')
     require(selection['mode']=='weekly','调度只接收周刊候选')
     p.check_weekly_state(selection,p.remote())
+    media.check_artifact(selection['base'],selection['head'],selection['issue'],folder,root=p.ROOT)
     candidate=p.candidate_commit(selection['head'],selection['issue'],selection['date'])
     require(candidate==selection['commit'],'待签发提交不符')
     details={key:selection[key] for key in ('base','head','issue','date','previous','commit')}
-    details.update(proof=proof,action='intent',run=os.environ['GITHUB_RUN_ID'],
+    details.update(provider=selection['provider'],proof=proof,action='intent',run=os.environ['GITHUB_RUN_ID'],
                    archive=p.direct.digest((folder/'out/release.zip').read_bytes()))
     p.save(folder.parent/'weekly-intent.json',details)
 
@@ -159,30 +164,42 @@ def prepare_check(folder):
 def check(folder):
     master=manual_master()
     require(p.remote()[1]==master,'预检期间 master 变化')
-    inspection=p.retry(lambda:p.direct.inspect(False))
-    version,marker=p.live(inspection)
+    if p.routes.target()=='edge':
+        version,marker=p.live(inventory=p.read(folder/'previous.json'))
+        inspection={'protocol':'edge-git','ready':marker['commit']==master}
+    else:
+        inspection=p.retry(lambda:p.direct.inspect(False))
+        version,marker=p.live(inspection)
+        inspection['ready']=inspection.get('ready') is True and 'stagingClean' in inspection and marker['commit']==master
     expected=p.read(folder/'manual.json')
     require(expected=={'marker':version,'commit':marker['commit'],'issue':marker['issue']},'准备后上期回执已变化')
     p.previous(version,marker,folder/'previous.json')
     print(json.dumps({'action':'read_only_preflight','protocol':inspection['protocol'],'writer_ready':inspection['ready'],
                       'previous':version,'commit':marker['commit'],'issue':marker['issue']},ensure_ascii=False))
+    require(inspection['ready'] is True,'当前接收器或分支未就绪，保持停发')
 
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('step',choices=['select','attach','build','check','prepare-check','prepare-migration','intent'])
+    parser.add_argument('step',choices=['select','attach','build','check','prepare-check','prepare-migration','prepare-update','prepare-standby','intent'])
     parser.add_argument('--dir',type=Path)
     parser.add_argument('--commit')
     parser.add_argument('--previous-marker')
+    parser.add_argument('--inventory',type=Path,help='与原回执匹配的旧版 inventory.json')
     args=parser.parse_args()
     if args.step in ('select','attach'):
         select(editorial=args.step=='select')
     else:
+        require(args.dir or os.getenv('RUNNER_TEMP'),'需指定 --dir 为独立候选目录')
         directory=args.dir or Path(os.environ['RUNNER_TEMP'])/'weekly-input'
         if args.step=='intent': intent(directory)
         elif args.step=='check': check(directory)
         elif args.step=='prepare-check': prepare_check(directory)
+        elif args.step in ('prepare-update','prepare-standby'):
+            require(args.commit and args.previous_marker and args.dir,'需要指定版本、上期回执及独立输出目录')
+            build(directory.resolve(),update=args.commit,inventory=args.inventory,
+                  previous_marker=args.previous_marker,standby=args.step=='prepare-standby')
         elif args.step=='prepare-migration':
             require(args.commit and args.previous_marker,'需要批准的迁移提交及上期回执')
             build(directory.resolve(),migrate=args.commit,previous_marker=args.previous_marker)
