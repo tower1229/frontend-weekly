@@ -136,6 +136,26 @@ class Illustrations(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '仅接收新增普通文件'):
             self.check_inputs(self.commit())
 
+    def test_nested_recommendation_preserves_edition_scope_in_both_outputs(self):
+        expected = self.candidate()
+        first = '<article class="edition-entry">推荐一</article>'
+        entry = '<article class="edition-entry">{}</article>'
+        outer = '<article class="prose edition-content"><section>{}</section></article>'
+        for body in ['{}' + first, entry, first + '{}', first + '{}' + first]:
+            with self.subTest(body=body):
+                self.draft_zip(outer.format(body.format(self.figure)))
+                html = outer.format(body.format(f'<img src="/{NAME}">'))
+                self.write(ISSUE + '.html', html.encode(), root=self.out / 'dist')
+                self.assertEqual(self.check_artifact(), expected)
+        for html in [outer.format(first) + self.figure,
+                     self.figure + outer.format(first),
+                     outer.format(entry.format(self.figure) + self.figure),
+                     outer.format(entry.format(self.figure)).removesuffix('</article>')]:
+            with self.subTest(html=html):
+                self.draft_zip(html)
+                with self.assertRaisesRegex(ValueError, '插图'):
+                    self.check_artifact()
+
     def test_missing_duplicate_alias_and_non_body_references(self):
         self.candidate(dist=False)
         html_cases = [

@@ -138,13 +138,15 @@ class RenderedIllustrations(HTMLParser):
     def __init__(self, expected):
         super().__init__()
         self.expected = expected
-        self.article = False
+        self.body_depth = 0
         self.pictures = set()
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if tag == 'article':
-            self.article = 'edition-content' in attrs.get('class', '').split()
+        # Every recommendation is a nested article. Closing it must leave
+        # siblings in the outer edition body eligible for illustrations.
+        if tag == 'article' and (self.body_depth or 'edition-content' in (attrs.get('class') or '').split()):
+            self.body_depth += 1
         field = 'src' if tag == 'img' else 'href' if tag == 'a' else None
         value = attrs.get(field, '')
         if not value:
@@ -160,18 +162,19 @@ class RenderedIllustrations(HTMLParser):
         name = self.expected.get(value)
         require(name is not None, '构建正文含未登记或别名插图路径 ' + value)
         if tag == 'img':
-            require(self.article and name not in self.pictures, '插图须在正文内唯一出现 ' + name)
+            require(self.body_depth and name not in self.pictures, '插图须在正文内唯一出现 ' + name)
             self.pictures.add(name)
 
     def handle_endtag(self, tag):
-        if tag == 'article':
-            self.article = False
+        if tag == 'article' and self.body_depth:
+            self.body_depth -= 1
 
 
 def check_html(data, paths):
     parser = RenderedIllustrations(paths)
     parser.feed(data.decode('utf-8'))
     parser.close()
+    require(parser.body_depth == 0, '插图所在正文未闭合')
     require(parser.pictures == set(paths.values()), '构建正文的插图引用与新增文件不一致')
 
 
