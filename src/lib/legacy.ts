@@ -58,9 +58,26 @@ function renderLegacy(key: string, source: string) {
   return { $, anchors }
 }
 
+// Replace only the old closing notice, after its bookmark IDs have been assigned.
+function retireClosingNotice($: ReturnType<typeof load>) {
+  const heading = $.root().children('h2#前端周刊')
+  if (heading.html() !== '前端周刊') return
+  const notice = heading.next('p:last-child')
+  const link = notice.children('a:only-child')
+  if (notice.text() !== '更新内容请访问《前端周刊》' || link.html() !== '《前端周刊》' ||
+    link.attr('href') !== 'https://frontend-weekly.com/') return
+
+  heading.replaceWith('<span id="前端周刊" aria-hidden="true"></span>')
+  // An earlier link to the homepage may already own the bookmark.
+  const id = link.attr('id')
+  if (id) notice.replaceWith($('<span aria-hidden="true">').attr('id', id))
+  else notice.remove()
+}
+
 export function legacyIssue(key: string, source: string) {
   if (key === '2018/2018-03-19') source = '# 前端周刊：2018-03-19\n\n' + source
   const { $, anchors } = renderLegacy(key, source)
+  retireClosingNotice($)
   const title = $('h1').first().text().trim()
   if (!title) throw new Error('旧稿缺少标题 ' + key)
   $('h1').first().remove()

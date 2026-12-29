@@ -116,10 +116,18 @@ function checkLegacy(path, $) {
   }
   // The homepage has its own editorial layout and footer, and 404 is a template.
   if (path === '/index.html' || path === '/404.html') return { ids: ids.length, links: 0 }
-  assert.equal(authoredDigest($, path), old.bodySha256, 'Historical body changed ' + path)
+  // Compare with the frozen snapshot by restoring just the retired notice on a copy.
+  const hadNotice = old.ids.includes('前端周刊')
+  const snapshot = hadNotice ? load($.html('main')) : $
+  if (hadNotice) {
+    const targets = 'article.legacy-content > span#前端周刊:empty + span#link-5c1a106725bb:empty:last-child'
+    assert.equal(snapshot(targets).length, 1, 'Missing closing bookmarks ' + path)
+    snapshot('article.legacy-content').append('前端周刊更新内容请访问<a href="https://frontend-weekly.com/">《前端周刊》</a>')
+  }
+  assert.equal(authoredDigest(snapshot, path), old.bodySha256, 'Historical body changed ' + path)
   const images = $('main img[src]').toArray().map(img => originalPath($(img).attr('src')))
   assert.deepEqual(images, old.images, 'Media order or parameters changed ' + path)
-  const links = $('main a[href]').toArray().map(a => $(a).attr('href'))
+  const links = snapshot('main a[href]').toArray().map(a => snapshot(a).attr('href'))
     .map(href => {
       if (!href.startsWith('/img/')) return href
       const digest = baseline.mediaSha256[decodeURIComponent(href).split('?')[0]]
@@ -128,7 +136,7 @@ function checkLegacy(path, $) {
     }).filter(href => /^https?:\/\//i.test(href))
   assert.equal(links.length, old.links, 'Historical links ' + path)
   assert.equal(sha(JSON.stringify(links)), old.linksSha256, 'Link sequence changed ' + path)
-  return { ids: ids.length, links: links.length }
+  return { ids: ids.length, links: links.length - Number(hadNotice) }
 }
 
 function checkMeta(path, $) {

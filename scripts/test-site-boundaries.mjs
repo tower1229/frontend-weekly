@@ -3,11 +3,51 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import test from 'node:test'
+import { load } from 'cheerio'
+import { legacyIssue } from '../src/lib/legacy.ts'
 import { canonicalPaths, isNext, readEditions } from './editions.mjs'
 import { apacheRule, assetsRule, redirects } from './legacy-media-rules.mjs'
 import { mediaUrls, tree } from './weekly-edge.mjs'
 
 const json = name => JSON.parse(readFileSync(name))
+
+test('历史页尾只保留旧书签，保留加群二维码及其他正文', () => {
+  const source = readFileSync('2026/phase-6.md', 'utf8')
+  const issue = legacyIssue('2026/phase-6', source)
+  assert.equal(issue.title, '前端周刊：2026-6 期')
+  const $ = load(issue.html, null, false)
+  assert.equal($('#加群交流').text(), '加群交流')
+  assert.equal($('img').last().attr('src'), '/img/a/refined-x.jpg')
+  assert.doesNotMatch($.text(), /更新内容请访问|前端周刊/)
+  assert.equal($('a[href="https://frontend-weekly.com/"]').length, 0)
+  for (const id of ['前端周刊', 'link-5c1a106725bb']) {
+    assert.equal($('span#' + id + ':empty').length, 1)
+  }
+})
+
+test('正文已链接首页时，书签保留在原链接且不重复', () => {
+  const source = '# 样刊\n\n[原文](https://frontend-weekly.com/)\n\n' +
+    '## 前端周刊\n\n更新内容请访问[《前端周刊》](https://frontend-weekly.com/)'
+  const $ = load(legacyIssue('test', source).html, null, false)
+  assert.equal($('[id="link-5c1a106725bb"]').length, 1)
+  assert.equal($('a#link-5c1a106725bb').text(), '原文')
+  assert.doesNotMatch($.text(), /更新内容请访问/)
+})
+
+test('相同标题、不同链接、附带正文或非末尾的段落均不能误删', () => {
+  const heading = '## 前端周刊\n\n'
+  const notice = '更新内容请访问[《前端周刊》](https://frontend-weekly.com/)'
+  for (const tail of [
+    heading + '这是正文。', heading + notice.replace('.com/', '.com/archive.html'),
+    heading + notice + '，还有补充。', heading + notice + '\n\n下一段。', '## 别的栏目\n\n' + notice,
+  ]) {
+    const { html } = legacyIssue('test', '# 编者手记\n\n' + tail)
+    const $ = load(html, null, false)
+    assert.equal($('h2').length, 1)
+    assert.equal($('a').length, tail.includes('](') ? 1 : 0)
+    assert.match($.text(), /这是正文|更新内容请访问/)
+  }
+})
 
 test('历史清单包含全部已发期刊，两种文件名共用同一套主网址', () => {
   const baseline = json('docs/astro-migration-baseline.json')
