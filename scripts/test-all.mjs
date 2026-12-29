@@ -19,7 +19,7 @@ const browser = release || mode === '--browser'
 if (mode !== '--browser') {
   run(process.execPath, '--test', 'scripts/test-issue-content.mjs', 'scripts/check-issue.test.mjs',
     'scripts/weekly-inbox.test.mjs', 'scripts/submission-draft.test.mjs', 'scripts/submission-sync.test.mjs',
-    'scripts/search-index.test.mjs',
+    'scripts/search-index.test.mjs', 'scripts/pages-mirror.test.mjs',
     'scripts/test-site-boundaries.mjs', 'scripts/reader-fonts.test.mjs', 'scripts/workflows.test.mjs')
   for (const name of ['monday', 'actions', 'publish']) python('scripts/test-weekly-' + name + '.py')
   node('test-weekly-parallel')
@@ -43,6 +43,11 @@ try {
     node('test-weekly-preview', '--static')
     node('weekly-smoke', '--local', 'dist')
     node('test-weekly-reader', 'dist')
+    const mirror = join(work, 'pages')
+    node('pages-mirror', 'dist', mirror)
+    execFileSync(process.execPath, ['--test', 'scripts/pages-mirror.test.mjs'], {
+      cwd: root, stdio: 'inherit', env: { ...process.env, WEEKLY_PAGES_CANDIDATE: mirror },
+    })
   }
   if (release) {
     const php = process.env.PHP_BIN || 'php'

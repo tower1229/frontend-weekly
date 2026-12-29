@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { canonicalPaths, isNext, readEditions } from './editions.mjs'
-import { apacheRule, redirects } from './legacy-media-rules.mjs'
+import { apacheRule, assetsRule, redirects } from './legacy-media-rules.mjs'
 import { mediaUrls, tree } from './weekly-edge.mjs'
 
 const json = name => JSON.parse(readFileSync(name))
@@ -58,7 +58,16 @@ test('VuePress 旧图一对一匹配，精确规则不吞并相邻文件', () =>
     assert(pattern.test(rule.from))
     assert(!pattern.test(rule.from + '.bak'))
     assert(!pattern.test(rule.from.replace('.', '_')))
+    const [, local, target] = assetsRule(rule).match(/^RewriteRule (\S+) (\S+) \[R=301,L\]$/)
+    assert.equal(target, rule.to)
+    const relative = rule.from.slice('/assets/'.length)
+    const scoped = new RegExp(local)
+    assert(scoped.test(relative))
+    assert(!scoped.test(rule.from))
+    assert(!scoped.test(relative + '.bak'))
+    assert(!scoped.test(relative.replace('.', '_')))
   }
+  assert.throws(() => assetsRule({ ...routes[0], from: '/img/other.png' }))
 })
 
 test('静态域只改实际媒体字段，保留示例代码、图注和参数', () => {

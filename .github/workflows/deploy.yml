@@ -27,14 +27,21 @@ jobs:
           ref: ${{ inputs.commit || github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.3'
+          # Exercise the EdgeOne runtime on non-publishing branch builds.
+          node-version: ${{ github.ref == 'refs/heads/master' && '24.22.3' || '24.18.0' }}
           package-manager-cache: false
       - run: corepack yarn install --frozen-lockfile --non-interactive --ignore-scripts
       - run: corepack yarn build
       - run: corepack yarn test:site
+      - name: Check the Pages project mirror
+        run: node scripts/pages-mirror.mjs dist pages-dist
+      - name: Check navigation and search below the project path
+        env:
+          WEEKLY_PAGES_CANDIDATE: pages-dist
+        run: node --test scripts/pages-mirror.test.mjs
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: dist
+          path: ${{ github.ref == 'refs/heads/master' && 'pages-dist' || 'dist' }}
   deploy:
     if: github.ref == 'refs/heads/master'
     environment:

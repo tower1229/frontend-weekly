@@ -47,9 +47,24 @@ test('本次投递意图先落盘，双域验收成功才能调用同提交的 P
   assert(mirror.with.commit.includes('needs.publish.outputs.commit'))
   assert.equal(pages.on.workflow_call.inputs.commit.required, true)
   assert(pages.jobs.build.steps[0].with.ref.includes('inputs.commit'))
-  assert(pages.jobs.build.steps.some(step => step.with?.path === 'dist'))
   assert.match(pages.jobs.deploy.if, /refs\/heads\/master/)
   for (const job of Object.values({ ...weekly.jobs, ...pages.jobs })) {
     for (const step of job.steps ?? []) if (step.uses) assert.match(step.uses, /^actions\/[\w-]+@[0-9a-f]{40}$/)
   }
+})
+
+test('两种 Node 环境都验证镜像子路径，只有主分支上传转换后的站点', () => {
+  const steps = pages.jobs.build.steps
+  const setup = steps.find(step => step.uses?.startsWith('actions/setup-node@'))
+  assert.equal(setup.with['node-version'], "${{ github.ref == 'refs/heads/master' && '24.22.3' || '24.18.0' }}")
+  const convert = steps.findIndex(step => step.run?.startsWith('node scripts/pages-mirror.mjs'))
+  const check = steps.findIndex(step => step.run === 'node --test scripts/pages-mirror.test.mjs')
+  const validate = steps.findIndex(step => step.run === 'corepack yarn test:site')
+  const upload = steps.findIndex(step => step.uses?.startsWith('actions/upload-pages-artifact@'))
+  assert(validate >= 0 && validate < convert && convert < check && check < upload)
+  assert.equal(steps[convert].if, undefined)
+  assert.equal(steps[check].env.WEEKLY_PAGES_CANDIDATE, 'pages-dist')
+  assert.equal(steps[convert].run, 'node scripts/pages-mirror.mjs dist pages-dist')
+  assert.equal(steps[upload].with.path, "${{ github.ref == 'refs/heads/master' && 'pages-dist' || 'dist' }}")
+  assert.equal(pages.jobs.deploy.if, "github.ref == 'refs/heads/master'")
 })

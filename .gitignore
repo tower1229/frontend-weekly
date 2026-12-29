@@ -11,5 +11,6 @@ node_modules/
 
 # Astro site, generated types and local acceptance evidence
 /dist/
+/pages-dist/
 /.astro/
 /.weekly-review/

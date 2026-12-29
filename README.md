@@ -8,7 +8,7 @@
 
 ## 在本机阅读
 
-使用 Node.js 24、Yarn Classic 1.22.22 和 Python 3.11 以上。工作流固定 Node.js 24.22.3。已有依赖时可直接运行开发命令。
+使用 Node.js 24、Yarn Classic 1.22.22 和 Python 3.11 以上。发布工作流和主分支使用 Node.js 24.22.3，非主分支的镜像构建用 24.18.0 核对 EdgeOne 运行环境。已有依赖时可直接运行开发命令。
 
 ```sh
 corepack yarn install --frozen-lockfile --non-interactive --ignore-scripts
@@ -35,10 +35,12 @@ corepack yarn dev
 | `corepack yarn run check` | Astro 和 TypeScript。显式使用 `run`，避免 Yarn 自带的同名命令 |
 | `node --test scripts/weekly-inbox.test.mjs scripts/submission-*.test.mjs` | 投稿表单、编号选稿、跨入口补评、临时仓库推送与读回，全部离线 |
 | `corepack yarn test` | 核稿、工作流、调度、全站构建、旧链接与原文、搜索清单、Edge 读回模拟和阿里云 ZIP |
-| `corepack yarn test:browser` | 本机 Chrome、实际 HTTP 路由、模拟双域、无脚本、断图、断字库、搜索、无障碍、归档选图、多档宽度及截图 |
+| `corepack yarn test:browser` | 本机 Chrome、实际 HTTP 路由、模拟双域、Pages 项目子路径、无脚本、断图、断字库、搜索、无障碍、归档选图、多档宽度及截图 |
 | `corepack yarn test:release` | 上述检查及 PHP 入口、签名接收与恢复。需要 Chrome、PHP 8.1+ 的 ZipArchive 和 OpenSSL、系统 openssl。用 `PHP_BIN` 选择 PHP，用 `WEEKLY_PREVIOUS_ARCHIVE` 指向真实旧包，否则旧站恢复只测样本 |
 | `corepack yarn legacy:verify` | 从已锁定的 v2 ZIP 和 Git 历史复核首轮迁移基线。设计文件在本机时同时核对指纹 |
 | `WEEKLY_EXERCISE_PREVIEW=1 corepack yarn test:rehearsal` | 需干净版本和 v2 旧包。只对临时文件协议远端演练首次迁移和跨年，投递与线上读回用替身 |
 | `corepack yarn test:performance` | 用本机 Chrome 和同一 v2 归档对比冷启动。先构建，结果在 `.weekly-review/performance.json` |
 
 `dist/` 是静态构建输出。`node scripts/check-site.mjs dist --report` 导出逐页对照和纯 HTML 抽取结果。`.weekly-review/` 仅留本机证据。`.weekly-local/` 保存非公开归档。二者、草稿、接收器、测试样例及设计源文件都不进入站点。改版分支可以随时验证，上线另按[操作说明](docs/astro-operations.md)执行。
+
+GitHub Pages 单独使用 `node scripts/pages-mirror.mjs dist pages-dist` 生成的镜像，输出目录必须尚未创建。站内链接和搜索适配 `/frontend-weekly/`，镜像页面带 `noindex`，规范网址、分享信息和订阅内容仍指向主站。正式构建和签发始终读取原始 `dist/`。
