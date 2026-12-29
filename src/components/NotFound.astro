@@ -1,0 +1,42 @@
+---
+import Icon from './Icon.astro';
+---
+
+<main id="main-content" class="not-found" tabindex="-1" data-pagefind-ignore>
+  <Icon name="spark" size={28} />
+  <h1>找不到此页</h1>
+  <p>可在历史归档中查找期刊，或回到首页阅读最新一期。</p>
+  <div class="not-found-actions">
+    <a class="primary-link" href="/archive.html">历史归档 <Icon name="arrow" /></a>
+    <a class="icon-link" href="/">回到首页 <Icon name="arrow" /></a>
+  </div>
+</main>
+
+<style>
+  .not-found {
+    display: grid;
+    justify-items: center;
+    gap: 16px;
+    margin-inline: auto;
+    padding-block: clamp(54px, 9vw, 118px);
+    max-width: 38rem;
+    text-align: center;
+  }
+
+  .not-found > svg {
+    color: var(--accent);
+  }
+
+  .not-found h1 {
+    font-size: clamp(32px, 4vw, 48px);
+  }
+
+  .not-found-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px 22px;
+    margin-top: 8px;
+  }
+</style>

@@ -1,0 +1,36 @@
+---
+import Icon from './Icon.astro';
+import Logo from './Logo.astro';
+
+interface Props {
+  showLegacy: boolean;
+}
+
+const { showLegacy } = Astro.props;
+---
+
+<footer class="site-footer" data-pagefind-ignore>
+  <a class="footer-brand" href="/"><Logo /> 开发者周刊</a>
+  <a href="https://beian.miit.gov.cn/">鲁 ICP 备 17013688 号-2</a>
+  <a
+    class="icon-link"
+    href="https://github.com/tower1229/frontend-weekly/issues/new?template=submission.yml"
+    target="_blank"
+    rel="noopener noreferrer"
+  >投稿 <Icon name="external" size={13} /></a>
+  <a class="icon-link back-to-top" href="#top">回到顶部 <Icon name="up" size={16} /></a>
+  {showLegacy && (
+    <div class="legacy-links">
+      <span id="关于周刊">原「前端周刊」 · frontend-weekly</span>
+      <span id="参与维护">
+        <a href="https://github.com/tower1229/frontend-weekly">项目仓库</a>
+      </span>
+      <span class="legacy-community" id="前端社区">
+        前端社区
+        <a id="前端路上" href="https://refined-x.com/">前端路上</a>
+        <a id="微信群" href="/img/a/refined-x.jpg">微信群二维码</a>
+        <a id="qq-群-361917044" href="/img/a/qq.jpg">QQ 群 361917044</a>
+      </span>
+    </div>
+  )}
+</footer>

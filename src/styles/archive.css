@@ -1,0 +1,141 @@
+.archive-page {
+  max-width: 1040px;
+  margin-inline: auto;
+  padding-block: 52px 75px;
+}
+
+.archive-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 13px 25px;
+  padding-bottom: 28px;
+  border-bottom: 1.5px solid var(--ink);
+}
+
+.archive-heading h1 {
+  font-weight: 800;
+  font-size: clamp(2.0625rem, 3vw, 2.6875rem);
+  letter-spacing: .04em;
+}
+
+.archive-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.archive-filters button {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: .9375rem;
+}
+
+.archive-filters button:is([aria-pressed="true"], :hover) {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.archive-filters button[aria-pressed="true"] {
+  font-weight: 700;
+}
+
+.archive-year {
+  display: grid;
+  grid-template-columns: 16% minmax(0, 1fr);
+  padding-block: 10px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.archive-year h2 {
+  padding-top: 28px;
+  font: italic 2.5rem/1.35 var(--serif);
+  letter-spacing: -.04em;
+}
+
+.archive-year:target h2,
+.archive-year h2 a:hover {
+  color: var(--accent);
+}
+
+.archive-entry:not([hidden]) ~ .archive-entry:not([hidden]) {
+  border-top: 1px solid var(--line);
+}
+
+.archive-row {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  min-height: 135px;
+  padding-block: 22px;
+}
+
+.archive-row img {
+  flex-shrink: 0;
+  width: 146px;
+  aspect-ratio: 1.64;
+  object-fit: cover;
+}
+
+.archive-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.archive-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  color: var(--muted);
+  font-size: .75rem;
+}
+
+.archive-number {
+  color: var(--accent);
+  font: 700 .875rem/1.5 var(--serif);
+  letter-spacing: .06em;
+}
+
+.archive-details h3 {
+  margin-top: 8px;
+  font-size: clamp(1.3125rem, 1.8vw, 1.625rem);
+  font-weight: 700;
+  line-height: 1.42;
+  text-wrap: pretty;
+}
+
+.archive-arrow {
+  color: var(--muted);
+}
+
+.archive-row:hover :is(.archive-details h3, .archive-arrow) {
+  color: var(--accent);
+}
+
+.archive-empty {
+  padding-top: 1rem;
+}
+
+@media (max-width: 760px) {
+  .archive-page { padding-block: 27px 44px; }
+  .archive-heading { padding-bottom: 14px; }
+  .archive-filters button { padding-inline: 7px; font-size: .875rem; }
+  .archive-year { display: block; }
+  .archive-year h2 { padding-top: 13px; font-size: 1.9375rem; }
+  .archive-row { min-height: 103px; padding-block: 18px; gap: 14px; }
+  .archive-row img { width: 94px; aspect-ratio: 1.15; }
+  .archive-details h3 { margin-top: 5px; font-size: 1.125rem; }
+  .archive-meta { column-gap: 9px; }
+  .archive-arrow { display: none; }
+}
+
+@media (max-width: 300px) {
+  .archive-row { flex-direction: column; align-items: stretch; }
+  .archive-row img { width: 100%; aspect-ratio: 1.64; }
+}

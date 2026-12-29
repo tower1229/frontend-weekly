@@ -1,96 +1,95 @@
+// All requests, including both primary hosts and the media host, stay offline.
 import assert from 'node:assert/strict'
-import {createRequire} from 'node:module'
-import {baseline, inventory, sha, split, verifyEdge} from './weekly-edge.mjs'
+import { readFileSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import { load } from 'cheerio'
+import { baseline, inventory, sha, split, tree, verifyEdge } from './weekly-edge.mjs'
+import { openChrome, productionSmoke, types, waitForSearch } from './weekly-smoke.mjs'
 
-const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core')
-const origin = 'https://edge.test'
-const {source, edge, aliyun, summary} = split(process.argv[2], baseline.sourceCommit, origin)
-const manifest = {...summary, edge:inventory(edge)}
-const fetchLocal = async url => new Response(edge.get(decodeURI(new URL(url).pathname.slice(1))))
-assert.equal(await verifyEdge(manifest, manifest, fetchLocal), 216)
-const old = Buffer.from('previous fixture')
-const key = 'media/' + sha(old) + '/img/old.jpg'
-const previous = {...manifest, media:1, edge:[[key,old.length,sha(old)],['img/old.jpg',old.length,sha(old)]]}
-edge.set(key,old)
-edge.set('img/old.jpg',old)
-assert.equal(await verifyEdge(manifest, previous, fetchLocal), 218)
+const [dist, candidate, mode] = process.argv.slice(2)
+assert(dist && candidate && (!mode || mode === '--browser'))
+const origin = 'https://static.frontend-weekly.com'
+const receipt = JSON.parse(readFileSync(join(dist, 'weekly-edge.json')))
+const { source, edge, summary } = split(dist, receipt.commit, origin)
+const manifest = { ...summary, edge: inventory(edge) }
+const local = async url => {
+  const file = edge.get(decodeURIComponent(new URL(url).pathname.slice(1)))
+  return file ? new Response(file) : new Response('', { status: 404 })
+}
+assert.equal(await verifyEdge(manifest, manifest, local), summary.media * 2)
+const bytes = Buffer.from('an earlier edition')
+const key = 'media/' + sha(bytes) + '/img/old.jpg'
+const previous = { ...manifest, media: 1, edge: inventory(new Map([[key, bytes], ['img/old.jpg', bytes]])) }
+edge.set(key, bytes)
+edge.set('img/old.jpg', bytes)
+assert.equal(await verifyEdge(manifest, previous, local), summary.media * 2 + 2)
 edge.delete(key)
-await assert.rejects(verifyEdge(manifest, previous, fetchLocal), /old.jpg/)
-const browser = await chromium.launch({channel:'chrome',headless:true})
-try {
-  const page = await browser.newPage()
-  page.setDefaultTimeout(6000)
-  let active = aliyun, offline = false
-  const failures = []
-  const types = {html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',json:'application/json',
-    jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',woff2:'font/woff2',pdf:'application/pdf'}
-  page.on('pageerror', error => failures.push(error.message))
-  await page.route('**/*', async route => {
+await assert.rejects(verifyEdge(manifest, previous, local), /old.jpg/)
+edge.delete('img/old.jpg')
+console.log('历史和当期媒体的内容摘要、原路径、不可变路径与缺图拦截通过')
+
+async function checkHosts(browser) {
+  const aliyun = tree(candidate)
+  const marker = JSON.parse(aliyun.get('weekly-release.json'))
+  const current = load(aliyun.get(marker.issue + '.html'))
+  const count = current('main .edition-content').length
+    ? current('main .edition-entry').length : current('main li > a:first-child').length
+  const missing = []
+  let offline = false
+  async function transport(route) {
     const url = new URL(route.request().url())
     const path = decodeURIComponent(url.pathname.slice(1)) || 'index.html'
     let body
     if (url.origin === origin) {
-      if (offline) return route.abort()
+      if (offline) return route.abort('blockedbyclient')
       body = edge.get(path)
     } else if (baseline.hosts.includes(url.hostname)) {
-      body = active.get(path)
-      if (path.startsWith('assets/')) body ??= source.get(path) ?? aliyun.get(path)
+      body = aliyun.get(path)
       if (path.startsWith('img/')) body ??= source.get(path)
-    } else return route.abort()
+    } else return route.abort('blockedbyclient')
     if (!body) {
-      failures.push(path)
-      return route.fulfill({status:404})
+      missing.push(path)
+      return route.fulfill({ status: 404, body: aliyun.get('404.html'), contentType: types.get('.html') })
     }
-    await route.fulfill({body,contentType:types[path.split('.').pop()]})
-  })
-  const issue = '/2026/phase-4.html'
-  async function checkIssue() {
-    await page.locator('.vp-doc h1').filter({hasText:'2026-4'}).waitFor()
-    assert((await page.locator('.vp-doc').innerText()).includes('RFC 6151'))
-    const image = page.locator('.vp-doc img').first()
+    return route.fulfill({ body, contentType: types.get(extname(path)) ?? 'application/octet-stream' })
+  }
+  await productionSmoke(browser, marker.issue, join(candidate, 'weekly-release.json'), count, transport)
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  await context.route('**/*', transport)
+  const page = await context.newPage()
+  page.setDefaultTimeout(10000)
+  page.on('pageerror', error => missing.push(error.message))
+  for (const host of baseline.hosts) {
+    const root = 'https://' + host
+    await page.goto(root + '/2026/phase-4.html')
+    const image = page.locator('main figure img').first()
     const share = await page.locator('meta[property="og:image"]').getAttribute('content')
     assert.equal(await image.getAttribute('src'), share)
     assert(share.startsWith(origin + '/media/') && share.endsWith('/img/bing/20261214.jpg'))
-    await page.waitForFunction(() => document.querySelector('.vp-doc img').complete)
-    assert.equal(await image.evaluate(i => i.naturalWidth > 0), !offline)
-  }
-  for (const host of baseline.hosts) {
-    const root = 'https://' + host
-    active = aliyun
-    await page.goto(root)
-    await page.locator('.VPSidebar a[href="' + issue + '"]').first().click()
-    await checkIssue()
-    await page.locator('.VPNavBarSearch button').first().click()
-    await page.locator('#localsearch-input').fill('Dijkstra')
-    await page.locator('.VPLocalSearchBox a[href*="phase-4.html"]').first().waitFor()
-    await page.keyboard.press('Escape')
-    await page.goto(root + '/2022/phase-13.html')
-    const pdf = await page.locator('.vp-doc a[href$=".pdf"]').first().getAttribute('href')
-    assert(pdf.startsWith(origin + '/media/'))
-    assert(edge.get(decodeURI(new URL(pdf).pathname.slice(1))).equals(source.get('img/a/最实用的10个写作技巧.pdf')))
-    await page.goto(root + issue)
-    await checkIssue()
-    const oldLink = await page.evaluate(async () => {
-      const response = await fetch('/img/bing/20261214.jpg')
-      return (await response.arrayBuffer()).byteLength
-    })
-    assert.equal(oldLink, source.get('img/bing/20261214.jpg').length)
+    await image.evaluate(img => img.decode())
+    await waitForSearch(page, 'Dijkstra', '/2026/phase-4.html')
+    const oldSize = await page.evaluate(async () => (await (await fetch('/img/bing/20261214.jpg')).arrayBuffer()).byteLength)
+    assert.equal(oldSize, source.get('img/bing/20261214.jpg').length)
     offline = true
     await page.reload()
-    await checkIssue()
+    assert((await page.locator('main').innerText()).includes('RFC 6151'))
+    assert(await image.evaluate(img => img.complete && !img.naturalWidth))
+    await waitForSearch(page, '写作技巧', '/2022/phase-13.html')
     offline = false
-    active = source
-    await page.locator('.VPSidebar a[href="/2026/phase-3.html"]').first().click()
-    await page.locator('.vp-doc h1').filter({hasText:'2026-3'}).waitFor()
-    await page.locator('.VPSidebar a[href="' + issue + '"]').first().click()
-    await checkIssue()
-    await page.reload()
-    assert.equal(await page.locator('.vp-doc img').first().getAttribute('src'), '/img/bing/20261214.jpg')
-    assert(await page.locator('.vp-doc img').first().evaluate(i => i.naturalWidth > 0))
-    console.log(host, 'OK')
+    await page.goto(root + '/2022/phase-13.html')
+    const href = await page.locator('main a[href$=".pdf"]').first().getAttribute('href')
+    assert(href.startsWith(origin + '/media/'))
+    assert(edge.get(decodeURIComponent(new URL(href).pathname.slice(1))).equals(source.get('img/a/最实用的10个写作技巧.pdf')))
   }
-  assert.deepEqual(failures, [])
-  console.log(summary)
-} finally {
-  await browser.close()
+  assert.deepEqual(missing, [])
+  await context.close()
+  console.log('两域离线模拟通过 · 历史媒体、中文 PDF、静态域中断后正文和搜索可用')
+}
+if (mode === '--browser') {
+  const browser = await openChrome()
+  try {
+    await checkHosts(browser)
+  } finally {
+    await browser.close()
+  }
 }

@@ -1,0 +1,114 @@
+---
+import Icon from './Icon.astro';
+import { coverThumbnail } from '../lib/media';
+import type { Issue } from '../lib/types';
+import '../styles/archive.css';
+
+interface Props {
+  issues: readonly Issue[];
+}
+
+const { issues } = Astro.props;
+// Archive themes group issues across changes in editorial section names.
+const themes = [
+  { name: 'AI', pattern: /人工智能|机器学习|大型?语言模型|大模型|智能体|\b(?:ai|llms?|agents?|gemini|openai|codex|chatgpt|claude)\b/i },
+  { name: '工程', pattern: /工程|架构|部署|自动化|构建|测试|编译|命令行|\b(?:ci|devops|compiler|docker|kubernetes)\b/i },
+  { name: '前端', pattern: /前端|网页|浏览器|\b(?:css|html\d?|javascript|typescript|vite|vue|react|webpack)\b/i },
+  { name: '设计', pattern: /设计|交互|排版|字体|可用性|\b(?:ui|ux|figma|typography)\b/i },
+  { name: '硬件', pattern: /硬件|芯片|固件|机器人|半导体|嵌入式|\b(?:hardware|fpga|raspberry pi)\b/i },
+  { name: '项目', pattern: /项目|作品|独立开发|\b(?:project|demo)\b/i },
+];
+const years = new Map<number, { issue: Issue; tags: string[] }[]>();
+const available = new Set<string>();
+
+for (const issue of issues) {
+  const sources = [...issue.topics, ...issue.headlines].join('\n');
+  const tags = themes.filter(({ pattern }) => pattern.test(sources)).map(({ name }) => name);
+  const yearlyIssues = years.get(issue.year) ?? [];
+  yearlyIssues.push({ issue, tags });
+  years.set(issue.year, yearlyIssues);
+  for (const name of tags) available.add(name);
+}
+const topics = themes.map(({ name }) => name).filter((name) => available.has(name));
+---
+
+<main id="main-content" class="archive-page" tabindex="-1">
+  <div id="archive" class="archive-heading">
+    <h1>历史归档</h1>
+    {topics.length > 0 && (
+      <div class="archive-filters" role="group" aria-label="按主题筛选" hidden>
+        <button type="button" aria-pressed="true" data-topic="">全部</button>
+        {topics.map((topic) => <button type="button" aria-pressed="false" data-topic={topic}>{topic}</button>)}
+      </div>
+    )}
+  </div>
+  <p class="visually-hidden" role="status" data-archive-status></p>
+  {[...years].map(([year, entries]) => (
+    <section class="archive-year" id={`archive-${year}`} aria-labelledby={`heading-${year}`}>
+      <h2 id={`heading-${year}`}><a href={`#archive-${year}`}>{year}</a></h2>
+      <div>
+        {entries.map(({ issue, tags }) => (
+          <article class="archive-entry" data-topics={JSON.stringify(tags)}>
+            <a class="photo-link archive-row" href={issue.url}>
+              {issue.cover && (
+                <img
+                  src={coverThumbnail(issue.cover.src, 320)}
+                  srcset={`${coverThumbnail(issue.cover.src, 320)} 320w, ${coverThumbnail(issue.cover.src, 640)} 640w`}
+                  sizes="(max-width: 300px) calc(100vw - 30px), (max-width: 760px) 94px, 146px"
+                  alt={issue.cover.alt} width={issue.cover.width} height={issue.cover.height}
+                  loading="lazy" decoding="async"
+                />
+              )}
+              <div class="archive-details">
+                <div class="archive-meta">
+                  <span class="archive-number">{issue.number ? `第 ${String(issue.number).padStart(2, '0')} 期` : issue.label}</span>
+                  {tags.length > 0 && <span>{tags.join(' · ')}</span>}
+                </div>
+                <h3>{issue.headline}</h3>
+              </div>
+              <span class="archive-arrow"><Icon name="long-arrow" size={32} /></span>
+            </a>
+          </article>
+        ))}
+      </div>
+    </section>
+  ))}
+  {issues.length === 0 && <p class="archive-empty">目前还没有已发布的期刊。</p>}
+</main>
+
+<script>
+  const filters = document.querySelector<HTMLElement>('.archive-filters');
+  const status = document.querySelector<HTMLElement>('[data-archive-status]');
+
+  if (filters && status) {
+    const groups = [...document.querySelectorAll<HTMLElement>('.archive-year')].map((group) => ({
+      group,
+      rows: [...group.querySelectorAll<HTMLElement>('.archive-entry')].map((entry) => ({
+        entry,
+        topics: new Set<string>(JSON.parse(entry.dataset.topics ?? '[]')),
+      })),
+    }));
+    const buttons = [...filters.querySelectorAll<HTMLButtonElement>('button')];
+    filters.hidden = false;
+
+    filters.addEventListener('click', (event) => {
+      if (!(event.target instanceof HTMLButtonElement)) return;
+      const topic = event.target.dataset.topic;
+      if (topic === undefined) return;
+
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button === event.target));
+      let total = 0;
+      for (const { group, rows } of groups) {
+        let visible = 0;
+        for (const { entry, topics } of rows) {
+          const matches = !topic || topics.has(topic);
+          entry.hidden = !matches;
+          if (matches) visible++;
+        }
+        group.hidden = visible === 0;
+        total += visible;
+      }
+      status.textContent = `${topic || '全部'}，共 ${total} 期。`;
+    });
+  }
+</script>

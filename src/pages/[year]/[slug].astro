@@ -1,0 +1,18 @@
+---
+import Page from '../../layouts/Page.astro'
+import IssuePage from '../../components/IssuePage.astro'
+import { issues } from '../../lib/publication'
+import { issueMeta } from '../../lib/seo'
+export async function getStaticPaths() {
+  const editions = await issues()
+  return editions.map((issue, index) => {
+    const [year, slug] = issue.key.split('/')
+    return {
+      params: { year, slug },
+      props: { issue, previous: editions[index + 1], next: editions[index - 1] },
+    }
+  })
+}
+const { issue, previous, next } = Astro.props
+---
+<Page meta={issueMeta(issue)}><IssuePage {issue} {previous} {next} /></Page>

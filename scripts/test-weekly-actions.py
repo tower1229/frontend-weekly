@@ -1,99 +1,93 @@
-"""Offline checks for workflow trust boundaries and the split build."""
+"""Offline trust boundaries and deterministic Git candidate construction."""
 import importlib
+import json
 import os
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-actions = importlib.import_module('weekly-actions')
-p = actions.p
-LIVE, MASTER, DEV = 'a'*40, 'b'*40, 'c'*40
+a=importlib.import_module('weekly-actions')
+p=a.p
 
 
 class WeeklyActions(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, GITHUB_SHA=MASTER, GITHUB_EVENT_NAME='schedule',
-                                     GITHUB_REF='refs/heads/master', GITHUB_RUN_ATTEMPT='1'))
-        self.directory = Path(self.enterContext(TemporaryDirectory()))
-        self.args = SimpleNamespace(replay=None, actions_dir=self.directory, preflight=True, used_mib=None)
+        self.root=Path(self.enterContext(TemporaryDirectory()))
+        self.git=lambda *args:subprocess.check_output(['git',*args],cwd=self.root,text=True).strip()
+        self.git('init','-q','-b','master')
+        self.git('config','user.name','fixture')
+        self.git('config','user.email','fixture@example.invalid')
+        self.git('config','commit.gpgsign','false')
+        self.git('config','core.hooksPath',str(self.root/'no-hooks'))
+        (self.root/'content').mkdir()
+        (self.root/'content/editions.json').write_text('[\n  {"key":"2026/phase-6","legacy":true}\n]\n')
+        self.git('add','content')
+        self.git('commit','-qm','master')
+        self.base=self.git('rev-parse','HEAD')
+        self.git('switch','-qc','dev')
+        (self.root/'2027').mkdir()
+        (self.root/'2027/phase-1.md').write_text('# draft\n[![cover](/img/bing/20270104.jpg)](https://www.bing.com/)')
+        cover=self.root/'public/img/bing/20270104.jpg'
+        cover.parent.mkdir(parents=True)
+        cover.write_bytes(b'fixture')
+        self.git('add','2027','public')
+        self.git('commit','-qm','H')
+        self.head=self.git('rev-parse','HEAD')
+        self.enterContext(patch.object(p,'ROOT',self.root))
+        self.enterContext(patch.object(p,'git',self.git))
+        self.enterContext(patch.object(a,'git',self.git))
 
-    def test_content_only(self):
-        def check(mode, path):
-            row = ':000000 ' + mode + ' 0000000 abcdef0 A\t' + path
-            with patch.object(actions, 'git', return_value=row), patch.object(p, 'ancestors'):
-                actions.check_inputs(MASTER, DEV)
-        for path in ('2027/phase-1.md', '.vitepress/config.mts', 'public/img/bing/20270104.jpg'):
-            check('100644', path)
-        for mode, path in [('120000','2027/phase-1.md'), ('000000','2027/phase-1.md'),
-                           ('100644','scripts/weekly-publish.py'), ('100644','.npmrc')]:
-            with self.assertRaises(ValueError):
-                check(mode, path)
-        with self.assertRaises(ValueError):
-            actions.check_inputs(MASTER, MASTER)
+    def test_independent_commit_and_no_worktree_changes(self):
+        issue=a.check_inputs(self.base,self.head)
+        first=p.candidate_commit(self.head,issue,'2027-01-04')
+        second=p.candidate_commit(self.head,issue,'2027-01-04')
+        self.assertEqual(first,second)
+        self.assertEqual(self.git('rev-parse',first+'^'),self.head)
+        self.assertEqual(self.git('rev-parse','HEAD'),self.head)
+        self.assertEqual(self.git('status','--porcelain'),'')
+        self.assertEqual(self.git('diff','--name-only',self.head,first),'content/editions.json')
+        self.assertEqual(p.registry(first),p.registry(self.head)+[{'key':issue,'date':'2027-01-04'}])
 
-    def test_bootstrap_only_for_reviewed_automation(self):
-        with patch.object(p, 'ancestors'), patch.object(p, 'git', return_value='.github/workflows/weekly-publish.yml') as git:
-            p.check_master(LIVE, MASTER, DEV, actions=True)
-            with self.assertRaises(ValueError):
-                p.check_master(LIVE, MASTER, DEV)
-            git.return_value += '\nindex.md'
-            with self.assertRaises(ValueError):
-                p.check_master(LIVE, MASTER, DEV, actions=True)
+    def test_rejects_extra_files_and_multiple_drafts(self):
+        for name in ['2027/phase-2.md','tools.md','public/img/bing/20270105.jpg']:
+            path=self.root/name
+            path.write_text('unexpected')
+            self.git('add',name)
+            self.git('commit','-qm','extra')
+            with self.assertRaises(ValueError): a.check_inputs(self.base,self.git('rev-parse','HEAD'))
+            self.git('switch','-q','--detach',self.head)
 
-    def test_no_publication_for_manual_or_repeated_runs(self):
-        with patch.object(p, 'git', return_value=DEV), patch.object(p, 'guard'), patch.object(p, 'live') as live:
-            for event, attempt in [('workflow_dispatch','1'), ('schedule','2')]:
-                with patch.dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_RUN_ATTEMPT=attempt):
-                    with self.assertRaisesRegex(ValueError, '首次执行'):
-                        p.execute(self.args, {})
-            live.assert_not_called()
+    def test_manual_preflight_reads_receiver_with_no_candidate_or_node(self):
+        # Deliberately no selection.json, draft checkout, Node build or candidate package.
+        self.git('switch','-q','master')
+        self.git('update-ref','refs/remotes/origin/master',self.base)
+        receipt={'commit':self.base,'issue':'2026/phase-6'}
+        inspection={'ready':False,'protocol':'weekly-direct-v3','current':'d'*64}
+        folder=self.root/'manual'
+        env={'GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REF':'refs/heads/master','GITHUB_SHA':self.base}
+        with patch.dict(os.environ,env),patch.object(a,'public_marker',return_value=(inspection['current'],receipt)), \
+                patch.object(a,'rebuild_previous') as previous_build,patch.object(p,'remote',return_value=(self.head,self.base)), \
+                patch.object(p.direct,'inspect',return_value=inspection) as inspect, \
+                patch.object(p,'live',return_value=(inspection['current'],receipt)) as live,patch.object(p,'previous') as previous, \
+                patch.object(p.m,'editorial') as editorial,patch.object(p,'prepare_replay') as site_build, \
+                patch.object(p.direct,'publish') as issuer:
+            a.prepare_check(folder)
+            a.check(folder)
+            previous_build.assert_called_once_with(folder,inspection['current'],receipt)
+            inspect.assert_called_once_with(False)
+            live.assert_called_once_with(inspection)
+            previous.assert_called_once_with(inspection['current'],receipt,folder/'previous.json')
+            editorial.assert_not_called()
+            site_build.assert_not_called()
+            issuer.assert_not_called()
+            live.return_value=('different',receipt)
+            with self.assertRaisesRegex(ValueError,'回执已变化'):a.check(folder)
 
-    def test_manual_checks_authenticated_receipt_only(self):
-        marker = dict(commit=MASTER, issue='2026/phase-6')
-        with patch.dict(os.environ, GITHUB_EVENT_NAME='workflow_dispatch'), \
-                patch.object(actions, 'git', return_value=DEV) as git, patch.object(p, 'guard'), \
-                patch.object(p, 'remote', return_value=(DEV, MASTER)), \
-                patch.object(p, 'live', return_value=('version', marker)), \
-                patch.object(p, 'previous') as previous, patch.object(p.m, 'latest', return_value='2027/phase-1'), \
-                patch.object(p, 'count_articles', return_value=9), patch.object(p.m, 'run') as run, \
-                patch.object(p.direct, 'publish') as publish:
-            actions.check(self.directory)
-            previous.assert_called_once_with('version', marker, self.directory/'previous.json')
-            git.assert_called_once_with('rev-parse', 'HEAD')
-            run.assert_called_once_with('node', p.SMOKE, marker['issue'], self.directory/'verified.json', '9')
-            publish.assert_not_called()
-
-    def test_preflight_rechecks_candidate_without_executing_site_code(self):
-        issue = '2027/phase-1'
-        folder = self.directory/'out'
-        folder.mkdir()
-        (folder/'release.zip').write_bytes(b'test')
-        for name, value in dict(guard=None, ancestors=None, count_articles=7,
-                                live=('version',dict(commit=MASTER,issue='2026/phase-6')),
-                                previous=self.directory/'previous.json', read={'aliyun':[]},
-                                budget={}).items():
-            self.enterContext(patch.object(p, name, return_value=value))
-        self.enterContext(patch.object(p.m, 'monday', return_value=True))
-        self.enterContext(patch.object(p.m, 'latest', return_value=issue))
-        validate = self.enterContext(patch.object(p.m, 'validate', return_value='digest'))
-        run = self.enterContext(patch.object(p, 'run'))
-        def git(*args):
-            if args[0] == 'push':
-                self.assertIn('--dry-run', args)
-            return {'rev-parse':DEV, 'ls-files':issue+'.md'}.get(args[0], '')
-        self.enterContext(patch.object(p, 'git', git))
-        remote = self.enterContext(patch.object(p, 'remote', return_value=(DEV,MASTER)))
-        report = {}
-        p.execute(self.args, report)
-        self.assertEqual(report['status'], 'preflight_ok')
-        validate.assert_called_once_with(folder, issue, DEV)
-        self.assertEqual([call.args[1] for call in run.call_args_list], [p.SMOKE, 'scripts/check-issue.mjs'])
-        remote.return_value = ('d'*40, MASTER)
-        with self.assertRaisesRegex(ValueError, '分支发生变化'):
-            p.execute(self.args, {})
+    def test_public_previous_receipt_requires_both_domains(self):
+        with patch.object(p,'fetch',side_effect=[(200,b'one',''),(200,b'two','')]):
+            with self.assertRaisesRegex(ValueError,'双域'): a.public_marker()
 
 
-if __name__ == '__main__':
-    unittest.main()
+if __name__=='__main__': unittest.main()

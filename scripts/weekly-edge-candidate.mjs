@@ -1,5 +1,6 @@
 // Build only the Aliyun preflight candidate. Does not sign, upload or activate.
 import assert from 'node:assert/strict'
+import {load} from 'cheerio'
 import {mkdirSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {split, inventory, sha} from './weekly-edge.mjs'
@@ -19,14 +20,20 @@ for (const path of source.keys()) {
   const [y,n] = issueNumber(path)
   assert(y < year || (y === year && n <= number), 'Later draft in build: ' + path)
 }
-const html = aliyun.get(page).toString()
-const image = html.split('</head>')[0].match(/<meta property="og:image" content="([^"]+)"/)?.[1]
+const current = load(aliyun.get(page))
+const home = load(aliyun.get('index.html'))
+const image = current('meta[property="og:image"]').attr('content')
+for (const $ of [current, home]) {
+  assert.equal($('meta[property="og:image"]').length, 1)
+  assert.equal($('meta[property="og:image"]').attr('content'), image)
+  assert.equal($('main figure img').first().attr('src'), image)
+}
+assert(home('main a').toArray().some(a => home(a).attr('href') === '/' + page))
 assert(image?.startsWith(origin + '/media/'))
 const cover = new URL(image).pathname.match(/^\/media\/[a-f0-9]{64}\/(img\/bing\/\d{8}\.(?:jpe?g|png|webp))$/)?.[1]
 assert(cover && source.has(cover))
 assert.equal(image, origin + '/media/' + sha(source.get(cover)) + '/' + cover)
-assert(html.includes('<img src="' + image + '"'))
-// The existing v2 envelope and old links both require a local cover.
+// Keep the current cover locally as well as on the immutable media host.
 aliyun.set(cover, source.get(cover))
 const files = Object.fromEntries(['index.html', page, cover].map(n => [n, sha(aliyun.get(n))]))
 const readback = {commit, issue, files, edge:{origin, image, build:summary.build,

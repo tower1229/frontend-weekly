@@ -1,0 +1,8 @@
+---
+import Page from '../layouts/Page.astro'
+import Archive from '../components/Archive.astro'
+import { issues } from '../lib/publication'
+import { archiveMeta } from '../lib/seo'
+const editions = await issues()
+---
+<Page meta={archiveMeta(editions)}><Archive issues={editions} /></Page>

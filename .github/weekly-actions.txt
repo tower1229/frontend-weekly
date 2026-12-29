@@ -1,57 +1,25 @@
-前端周刊周一发布
+开发者周刊周一发布
 
-一次性切换（仓库管理员）
+完整流程见 docs/astro-operations.md。此版本随 Astro 站点切换生效。改版分支的本地验证不会改变已启用的发布器。
 
-1. 在 https://github.com/tower1229/frontend-weekly/settings/environments 创建 weekly-production。
-   Deployment branches and tags 选 Selected branches and tags，添加 Branch 类型的 master。
-   仅允许 master，不添加 tag、通配符或 dev。若开启人工审批，每次发刊都要等审批。
-   检查 master 和 dev 的写权限，限制有权更改发布代码及稿件的人员。
+启用之前
 
-2. 在保存现用私钥的可信本机进入仓库根目录。确认 gh 登录了有环境管理权限的账号。
-   在该环境下添加名为 WEEKLY_SIGNING_KEY 的 Environment secret，保留完整多行 PEM。
-   以下命令可直接从文件导入，不在屏幕上显示私钥。先核对环境的分支规则。
+1. 核对正式主域和 www 的 weekly-release.json、受信 master、dev 稿件、Edge 回执、网站文件备份和控制台空间。确认没有在途发刊，只保留一个调度执行方。不要同时运行本机任务和云端定时发布。
+2. 首切须先按运行说明完成独立迁移。本机签发只用于已批准的纯迁移。普通收稿在 dev 进行，保留真实草稿，不能把带稿的改版分支直接合入 master。
+3. 检查仓库 weekly-production 环境只允许 master 分支。WEEKLY_SIGNING_KEY 是该环境里的多行 PEM，由管理员通过已有私密渠道管理。不可提交、打印、写入变量或交接材料。维护者需确认两个分支允许受信工作流执行普通原子快进，不能通过关闭保护解决。
+4. 以 MiB 为单位填写仓库变量 WEEKLY_USED_MIB，采用当次主机面板上含私有备份和残留在内的实际用量并留足增量。缺失或过期时保持停用。主机预算 200 MiB，正向和恢复峰值都须额外留出 10 MiB。
+5. WEEKLY_PUBLISH_ENABLED 保持关闭。选择默认分支 master，手动运行「开发者周刊周一发布」。分别看受信接收器检查和稿件检查。前者可独立核对上一版，writer_ready 为 false 时不能启用。手动预检不签发、不推分支、不建稿，不证明分支写权限或 Edge 回调已生效。
+6. 上线窗口确认主域、www、Edge、镜像、恢复路径和调度均符合约定后，才按授权设置 WEEKLY_PUBLISH_ENABLED=true。停用时设为 false 并单独核实在途运行。
 
-   gh api repos/tower1229/frontend-weekly/environments/weekly-production/deployment-branch-policies --jq '.branch_policies[] | [.type,.name]'
-   key=.local-secrets/weekly-production-signing-v2.pem
-   openssl pkey -in "$key" -passin pass: -noout -check && gh secret set WEEKLY_SIGNING_KEY --repo tower1229/frontend-weekly --env weekly-production < "$key"
+常规执行
 
-   使用阿里云接收器现有公钥配对的原私钥。不要提交、粘贴到聊天或写到 Variables。
-   若原私钥丢失，需由管理员另行轮换接收器公钥和私钥。
+- 北京时间周一 08:30 计划运行。只有定时事件的首次运行、开关开启、日期和两次独立重建均通过才进入写入作业。延迟跨日、重跑、分支变化、上期不一致或缺少实际用量均停止。
+- dev 对 master 只允许唯一的下一期普通 Markdown 文件和匹配的本期必应封面。收稿时选定主题并保留评论，工具不补图、不代写。hold、空稿或没有推荐且少于 60 字的手记顺延。至少一条带导读的不同链接或 60 个正文字符后必须验证当周必应图。
+- 受信发布器只把公开登记表追加一行，构建两次。推送前留存 weekly-input 和 weekly-intent。普通原子快进 master、dev 后，验证同提交的 Edge 和新旧媒体，签发一次。逐域核对完整 ZIP、媒体、旧图、年份入口、缺页和 Chrome 后，仅在 dev 追加下一期空稿。
+- 后续 mirror 复用 deploy.yml，按已验收的同一提交生成 pages-dist，并验证 /frontend-weekly/ 下的导航和搜索。只有 master 部署镜像。镜像失败时单独修复镜像，不重发周刊。
 
-3. 先保持仓库变量 WEEKLY_PUBLISH_ENABLED 未设置。默认分支 master 仅合并本次自动化变更，
-   不混入 dev 草稿。合并 master 会触发现有站点构建。将 master 合并回 dev，保留下期草稿，
-   确认 dev 包含 master 的提交历史，且两个分支的发布工具一致。不要用强推替换 dev。
-   GitHub Actions 只从默认分支读取定时工作流。切换期间避开旧任务的运行时间。
+排障
 
-4. 打开 Actions → 前端周刊周一发布 → Run workflow，选择 master，手动运行。
-   预检可在任意日期执行，只重建上期清单、比对签名接收器及双域回执并检查线上页面。
-   手动运行不会推送分支、上传生产包或创建下期草稿。检查发布任务的 contents: write
-   和两个分支的写入规则。手动预检无法证明实际推送获准，也无法验证 EdgeOne 收到推送。
-   若分支保护阻止自动快进，请先由管理员确定符合保护规则的授权方式，不要取消分支保护。
-
-5. 预检通过后，暂停原「前端周刊周一发布」任务，确认没有在途发刊。再在仓库
-   Settings → Secrets and variables → Actions → Variables 中设置 Repository variable
-   WEEKLY_PUBLISH_ENABLED 为 true。也可在本机执行
-
-   gh variable set WEEKLY_PUBLISH_ENABLED --repo tower1229/frontend-weekly --body true
-
-   设为 false 可暂停新定时运行。暂停不会中断进行中的任务。恢复旧任务之前须核对线上回执、
-   本机清单和分支状态。不要让两个任务同时负责发刊。
-
-运行和排障
-
-- 每周一北京时间 08:30（UTC 00:30）计划运行。GitHub 队列可能延迟。公开仓库 60 天
-  没有活动可能停用定时任务，长期停更后请检查 Actions 状态。
-- 在 dev 上按 AGENTS.md 备好已审核的期刊、必应头图和侧栏。云端不会代写导读或选图。
-  少于 7 篇顺延，不使用私钥。缺封面、缺侧栏、同一期重复或稿件结构不合格会停止。
-  允许 dev 相对 master 新增或修改期刊 Markdown、按日期命名的必应图片、侧栏配置。
-  脚本、依赖及工作流改动需另行审核。首次迁移仅允许 master 比线上版本多本次自动化文件。
-- 构建使用只读权限，在独立执行器上根据线上提交重建清单。以两域回执的哈希核对上期数据。
-  GitHub 会保留一天构建中间产物。签名步骤只在受保护环境内使用权限 0600 的临时文件。
-  请保留原机的 .weekly-local 归档用于故障恢复。不要将其或私钥上传到仓库。
-- 正式发刊沿用 weekly-publish.py 的原子快进、Edge 校验、签名上传、双域及浏览器验证。
-  仅双域验收成功后才向 dev 推送下期草稿。内置 GITHUB_TOKEN 的推送通常不会再次触发
-  GitHub Pages 工作流。首次上线观察 EdgeOne 的构建回执是否与推送提交一致。
-- 若快进后失败、上传结果不确定或没有生成新草稿，暂停定时任务，保存日志及本次构建产物，
-  核对 master、dev、双域 weekly-release.json 和 Edge 的 weekly-edge.json，再人工恢复。
-  不重新发包，不把 Pages 或 Edge 构建成功当作正式发刊。定时任务的重新运行会跳过发刊。
+- 同一次运行的 weekly-input、weekly-intent、weekly-progress 配置保留 35 天。核对仓库实际保留策略，窗口末前由授权方按需归档。记录提交和制品摘要。进程异常中断时进度文件可能缺失，先核对双域回执、主机备份、分支与已完成步骤。
+- 已写分支但 Edge 未就绪，停止签发。发送中断或响应不明，禁止重试上传，先做只读复核。站点已通过且仅后续空稿失败时，只恢复草稿。
+- 只在确认没有并发写入且具备已核实的私有备份时按运行说明恢复。禁止把 Pages、Edge 或工作流单个作业的成功当成正式上线。

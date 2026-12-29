@@ -1,0 +1,52 @@
+---
+import Cover from './Cover.astro';
+import Icon from './Icon.astro';
+import CopyCode from './CopyCode.astro';
+import type { Issue } from '../lib/types';
+import '../styles/reading.css';
+
+interface Props {
+  issue: Issue;
+  previous?: Issue;
+  next?: Issue;
+}
+
+const { issue, previous, next } = Astro.props;
+const [anchor, ...aliases] = issue.anchors;
+const heading = issue.title;
+---
+
+<main id="main-content" class:list={['issue-page', { 'issue-page-note': !issue.legacy && issue.headlines.length === 0 }]} tabindex="-1" data-pagefind-body>
+  <div class="issue-title">
+    <div class="issue-dateline">
+      <span>{issue.label}</span>
+      {issue.date && issue.date !== issue.label && <time datetime={issue.date}>{issue.date.replaceAll('-', '.')}</time>}
+    </div>
+    <h1 id={anchor} data-pagefind-meta="title">
+      {aliases.map((alias) => <span class="heading-alias" id={alias} aria-hidden="true"></span>)}
+      {heading}
+    </h1>
+  </div>
+  {issue.cover && <Cover cover={issue.cover} />}
+
+  <div class="issue-reading">
+    <article class:list={['prose', issue.legacy ? 'legacy-content' : 'edition-content']} set:html={issue.html} />
+    <div class="reading-end" data-pagefind-ignore><Icon name="spark" size={22} /></div>
+    <nav class="issue-pagination" aria-label="相邻期刊" data-pagefind-ignore>
+      {previous && (
+        <a class="issue-neighbor" href={previous.url} rel="prev">
+          <span>上一期 · {previous.label}</span>
+          <b>{previous.headline}</b>
+        </a>
+      )}
+      <a class="issue-archive icon-link" href="/archive.html">全部归档 <Icon name="arrow" /></a>
+      {next && (
+        <a class="issue-neighbor issue-neighbor-next" href={next.url} rel="next">
+          <span>下一期 · {next.label}</span>
+          <b>{next.headline}</b>
+        </a>
+      )}
+    </nav>
+  </div>
+  <CopyCode />
+</main>
