@@ -1,5 +1,9 @@
 # 前端周刊：2027-1 期
 
+[![卡拉肖堡，阿布鲁佐大区，意大利](/img/bing/20261230.jpg)](https://www.bing.com/search?q=%E6%84%8F%E5%A4%A7%E5%88%A9%E9%98%BF%E5%B8%83%E9%B2%81%E4%BD%90%E5%A4%A7%E5%8C%BA&form=hpcapt&mkt=zh-cn)
+
+摄影：Robert Harding/Adobe Stock。
+
 ## 技术实践
 
 - [如何构建有效的 AI Agent（2024）](https://www.anthropic.com/research/building-effective-agents)
