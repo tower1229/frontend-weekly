@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { baseline, inventory, sha, split, tree, versionOf } from './weekly-edge.mjs'
 import { canonicalPaths, publishedYears, readEditions } from './editions.mjs'
 import { fontLicense, withReaderFonts } from './reader-fonts.mjs'
+import { buildSearchIndex } from './search-index.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
@@ -34,13 +35,13 @@ run('astro/bin/astro.mjs', ['build', '--silent', '--outDir', dist])
 
 // Build the index only from reader-visible HTML, then pin its entire directory
 // (loader + dictionary + fragments). Old pages keep loading the old version.
+const pages = canonicalPaths(editions).map(path => path === '/' ? 'index.html' : path.slice(1))
+pages.push('404.html')
 const stagedSearch = join(dist, 'pagefind-staging')
-run('pagefind/lib/runner/bin.cjs', ['--site', dist, '--output-path', stagedSearch])
+await buildSearchIndex(dist, pages, stagedSearch)
 const version = versionOf(tree(stagedSearch))
 mkdirSync(join(dist, 'pagefind'))
 renameSync(stagedSearch, join(dist, 'pagefind', version))
-const pages = canonicalPaths(editions).map(path => path === '/' ? 'index.html' : path.slice(1))
-pages.push('404.html')
 const fonts = new Map()
 function writeFont(url, bytes) {
   if (fonts.has(url)) assert(fonts.get(url).equals(bytes), 'Font hash collision ' + url)
