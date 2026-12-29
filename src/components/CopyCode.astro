@@ -1,0 +1,48 @@
+<script>
+  for (const code of document.querySelectorAll<HTMLElement>('.prose pre > code')) {
+    const pre = code.parentElement;
+    if (!pre) continue;
+
+    const language = Array.from(code.classList).find((name) => name.startsWith('language-'))?.slice(9);
+    const block = document.createElement('div');
+    block.className = 'code-block';
+    const bar = document.createElement('div');
+    bar.className = 'code-bar';
+    const label = document.createElement('span');
+    label.textContent = language || '代码';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '复制';
+    button.setAttribute('aria-label', language ? `复制 ${language} 代码` : '复制代码');
+
+    const feedback = document.createElement('span');
+    feedback.className = 'visually-hidden';
+    feedback.setAttribute('role', 'status');
+    bar.append(label, button, feedback);
+    pre.before(block);
+    block.append(bar, pre);
+
+    pre.tabIndex = 0;
+    pre.setAttribute('aria-label', label.textContent);
+
+    button.addEventListener('click', async () => {
+      const text = code.textContent ?? '';
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = '已复制';
+        feedback.textContent = '代码已复制。';
+      } catch {
+        const selection = window.getSelection();
+        if (selection) {
+          const range = document.createRange();
+          range.selectNodeContents(code);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        button.textContent = '请手动复制';
+        feedback.textContent = '无法访问剪贴板，请手动复制选中的代码。';
+      }
+    });
+  }
+</script>

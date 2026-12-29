@@ -1,0 +1,36 @@
+---
+import Icon from './Icon.astro';
+import type { Issue } from '../lib/types';
+
+interface Props {
+  cover: NonNullable<Issue['cover']>;
+}
+
+const { cover } = Astro.props;
+---
+
+<figure class="issue-cover">
+  {cover.href ? (
+    <a class="photo-link cover-source" href={cover.href} aria-labelledby="cover-source-caption">
+      <img class="cover-image" src={cover.src} alt={cover.alt} width={cover.width} height={cover.height} fetchpriority="high" />
+    </a>
+  ) : (
+    <img class="cover-image" src={cover.src} alt={cover.alt} width={cover.width} height={cover.height} fetchpriority="high" />
+  )}
+  {(cover.alt || cover.credit || cover.creditHtml || cover.href) && (
+    <figcaption class="cover-caption">
+      {cover.href ? (
+        <span id="cover-source-caption">
+          <Icon name="pin" size={14} /> {cover.alt || '封面来源'} <Icon name="external" size={13} />
+        </span>
+      ) : (
+        cover.alt && <span>{cover.alt}</span>
+      )}
+      {cover.creditHtml ? (
+        <span class="cover-credit"><Fragment set:html={cover.creditHtml} /></span>
+      ) : (
+        cover.credit && <span class="cover-credit">{cover.credit}</span>
+      )}
+    </figcaption>
+  )}
+</figure>

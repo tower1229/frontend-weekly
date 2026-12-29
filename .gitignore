@@ -8,3 +8,8 @@ node_modules/
 
 # Local rehearsal inputs and receipts, never part of a build
 /.weekly-local/
+
+# Astro site, generated types and local acceptance evidence
+/dist/
+/.astro/
+/.weekly-review/

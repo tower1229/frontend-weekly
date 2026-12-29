@@ -1,0 +1,41 @@
+---
+type Name = 'search' | 'rss' | 'sun' | 'moon' | 'external' | 'arrow' | 'long-arrow' | 'up' | 'pin' | 'close' | 'spark';
+
+interface Props {
+  name: Name;
+  size?: number;
+}
+
+const { name, size = 20 } = Astro.props;
+const paths: Record<Name, string> = {
+  search: 'M16 16l5.1 5.1',
+  rss: 'M4.5 11a8.5 8.5 0 0 1 8.5 8.5M4.5 4.5a15 15 0 0 1 15 15',
+  sun: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M19 5l-1.4 1.4M6.4 17.6 5 19',
+  moon: 'M20.6 14.3A9 9 0 0 1 9.7 3.4 9 9 0 1 0 20.6 14.3Z',
+  external: 'M5 19 19 5M6 5h13v13',
+  arrow: 'M3 12h18m-7-7 7 7-7 7',
+  'long-arrow': 'M2 12h28m-7-7 7 7-7 7',
+  up: 'M12 21V3m-7 7 7-7 7 7',
+  pin: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z',
+  close: 'm5 5 14 14M5 19 19 5',
+  spark: 'M12 0C11 8 9 10 1 12c8 2 10 4 11 12 1-8 3-10 11-12C15 10 13 8 12 0Z',
+};
+---
+
+<svg
+  aria-hidden="true"
+  width={size}
+  height={size}
+  viewBox={name === 'long-arrow' ? '0 0 32 24' : '0 0 24 24'}
+  fill={name === 'spark' ? 'currentColor' : 'none'}
+  stroke={name === 'spark' ? undefined : 'currentColor'}
+  stroke-width="1.65"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d={paths[name]} />
+  {name === 'search' && <circle cx="10.5" cy="10.5" r="7.3" />}
+  {name === 'rss' && <circle cx="5" cy="19" r="1.4" fill="currentColor" stroke="none" />}
+  {name === 'sun' && <circle cx="12" cy="12" r="4" />}
+  {name === 'pin' && <circle cx="12" cy="10" r="2.5" />}
+</svg>

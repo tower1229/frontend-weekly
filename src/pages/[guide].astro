@@ -1,0 +1,14 @@
+---
+import Page from '../layouts/Page.astro'
+import Guide from '../components/Guide.astro'
+import { guide } from '../lib/publication'
+import { name } from '../lib/seo'
+export async function getStaticPaths() {
+  return Promise.all((['program', 'tools'] as const).map(async key => ({
+    params: { guide: key }, props: { page: await guide(key) },
+  })))
+}
+const { page } = Astro.props
+const { title, html, description, url } = page
+---
+<Page meta={{title: title + ' · ' + name, description, url}}><Guide {title} {html} /></Page>

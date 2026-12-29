@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light;
+  --sheet: #faf9f5;
+  --ink: #211f1c;
+  --body: #494741;
+  --muted: #69655d;
+  --accent: #993525;
+  --line: #d4d0c7;
+  --divider: #999388;
+  --wash: #efede5;
+  --button-ink: #fff;
+  --serif: Georgia, "Songti SC", STSong, "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, serif;
+  --sans: "PingFang SC", "Helvetica Neue", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --mono: "SFMono-Regular", Menlo, Consolas, monospace;
+  --reading-width: 680px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --sheet: #1d1e1c;
+  --ink: #f4efe4;
+  --body: #dad5ca;
+  --muted: #bfb9ad;
+  --accent: #f2967b;
+  --line: #484943;
+  --divider: #857f75;
+  --wash: #292b28;
+  --button-ink: #221c19;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --sheet: #1d1e1c;
+    --ink: #f4efe4;
+    --body: #dad5ca;
+    --muted: #bfb9ad;
+    --accent: #f2967b;
+    --line: #484943;
+    --divider: #857f75;
+    --wash: #292b28;
+    --button-ink: #221c19;
+  }
+}

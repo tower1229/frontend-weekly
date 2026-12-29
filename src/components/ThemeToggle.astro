@@ -1,0 +1,51 @@
+---
+import Icon from './Icon.astro';
+---
+
+<button class="icon-control theme-toggle" type="button" aria-label="夜间阅读" aria-pressed="false" hidden>
+  <span class="theme-moon"><Icon name="moon" /></span>
+  <span class="theme-sun"><Icon name="sun" /></span>
+</button>
+
+<script>
+  const toggle = document.querySelector<HTMLButtonElement>('.theme-toggle');
+  const root = document.documentElement;
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+  const themeKey = 'weekly-theme';
+
+  function isDark() {
+    const theme = root.dataset.theme;
+    return theme ? theme === 'dark' : systemTheme.matches;
+  }
+
+  function updateToggle() {
+    toggle?.setAttribute('aria-pressed', String(isDark()));
+  }
+
+  if (toggle) {
+    updateToggle();
+    toggle.hidden = false;
+
+    toggle.addEventListener('click', () => {
+      const theme = isDark() ? 'light' : 'dark';
+      root.dataset.theme = theme;
+      updateToggle();
+      try {
+        localStorage.setItem(themeKey, theme);
+      } catch {
+        // The current page can still use the selected theme without storage.
+      }
+    });
+
+    systemTheme.addEventListener('change', updateToggle);
+    window.addEventListener('storage', (event) => {
+      if (event.key !== themeKey && event.key !== null) return;
+      if (event.newValue === 'dark' || event.newValue === 'light') {
+        root.dataset.theme = event.newValue;
+      } else {
+        delete root.dataset.theme;
+      }
+      updateToggle();
+    });
+  }
+</script>

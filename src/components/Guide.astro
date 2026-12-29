@@ -1,0 +1,16 @@
+---
+import CopyCode from './CopyCode.astro';
+import '../styles/reading.css';
+
+interface Props {
+  title: string;
+  html: string;
+}
+
+const { html, title } = Astro.props;
+---
+
+<main id="main-content" class="guide-page" tabindex="-1" aria-label={title} data-pagefind-body>
+  <article class="prose guide-content" set:html={html} />
+  <CopyCode />
+</main>

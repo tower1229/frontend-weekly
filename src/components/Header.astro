@@ -1,0 +1,65 @@
+---
+import Icon from './Icon.astro';
+import Logo from './Logo.astro';
+import ThemeToggle from './ThemeToggle.astro';
+
+interface Props {
+  showSearch: boolean;
+  isHome: boolean;
+}
+
+const { showSearch, isHome } = Astro.props;
+const links = [
+  { label: '历史归档', href: '/archive.html' },
+  { label: '英文文档阅读套装', href: '/tools.html' },
+  { label: '0元建站方案', href: '/program.html' },
+  { label: '前端博客', href: 'https://refined-x.com/', external: true },
+  { label: '在线绘制架构图', href: 'https://www.processon.com/i/5a570b3be4b05a8ff2f93201', external: true },
+];
+---
+
+<header class="site-header" data-pagefind-ignore>
+  <div class="masthead">
+    <a class="masthead-english" href="/" lang="en">
+      <i>Developer Weekly</i>
+      <span>SINCE 2018</span>
+    </a>
+    <div class="masthead-brand" id={isHome ? 'frontend-weekly' : undefined}>
+      <a class="masthead-title" href="/" aria-current={isHome ? 'page' : undefined}>
+        开发者周刊 <Logo />
+      </a>
+      <p class="masthead-tagline">送给开发者的每周一小时阅读清单</p>
+    </div>
+    <div class="masthead-controls">
+      {showSearch && (
+        <button
+          class="icon-control"
+          type="button"
+          aria-label="搜索周刊"
+          aria-haspopup="dialog"
+          aria-controls="weekly-search"
+          aria-keyshortcuts="Control+K Meta+K"
+          title="搜索周刊（⌘K / Ctrl+K）"
+          data-open-search
+          hidden
+        >
+          <Icon name="search" size={21} />
+        </button>
+      )}
+      <a class="icon-control" href="/rss.xml" aria-label="订阅 RSS" title="订阅 RSS"><Icon name="rss" /></a>
+      <ThemeToggle />
+    </div>
+  </div>
+  <nav class="site-nav" aria-label="主导航">
+    {links.map(({ label, href, external }) => (
+      <a
+        href={href}
+        target={external ? '_blank' : undefined}
+        rel={external ? 'noopener noreferrer' : undefined}
+        aria-current={Astro.url.pathname === href ? 'page' : undefined}
+      >
+        {label}{external && <Icon name="external" size={13} />}
+      </a>
+    ))}
+  </nav>
+</header>

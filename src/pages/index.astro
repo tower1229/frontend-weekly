@@ -1,0 +1,8 @@
+---
+import Page from '../layouts/Page.astro'
+import Home from '../components/Home.astro'
+import { issues } from '../lib/publication'
+import { homeMeta } from '../lib/seo'
+const editions = await issues()
+---
+<Page meta={homeMeta(editions[0])}><Home issues={editions} /></Page>

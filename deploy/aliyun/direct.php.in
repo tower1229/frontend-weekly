@@ -11,129 +11,223 @@ function reply(int $status, array $body): never {
 function ensure_ok(bool $ok, string $reason): void {
     if (!$ok) throw new RuntimeException($reason);
 }
+const STATIC_PATH = '~^(?:__STATIC__)$~D';
+const V2_ASSET = '~^(?:__V2_ASSET__)$~D';
+const SCRIPT_SUFFIX = '~__SCRIPT_SUFFIX__~i';
+const HISTORY = '__HISTORY__';
+
+function canonical(array $value): string {
+    return json_encode($value,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
+}
+function safe_name(string $name, bool $legacy=false): bool {
+    return strlen($name)<=240 && !preg_match(SCRIPT_SUFFIX,$name) &&
+        (preg_match(STATIC_PATH,$name) || ($legacy && preg_match(V2_ASSET,$name)));
+}
+function destination(string $root, string $name): string {
+    $path=$root;
+    foreach (explode('/',$name) as $part) {
+        $path.='/'.$part;
+        ensure_ok(!is_link($path) && (!file_exists($path) ||
+            ($path===$root.'/'.$name ? is_file($path) : is_dir($path))),'destination');
+    }
+    return $path;
+}
 function priority(string $name): int {
     return match ($name) {
-        'weekly-release.json'=>5, 'index.html'=>4, 'hashmap.json','sitemap.xml'=>3,
+        'weekly-release.json'=>5, 'index.html'=>4, 'sitemap.xml','rss.xml'=>3,
         default=>str_ends_with($name,'.html') ? 2 : 1
     };
 }
-// Both inventories use the same sorted ASCII rows as scripts/weekly-edge.mjs.
-function validate_site(array $files, string $private, string $root, string $previous): array {
+function space_for(string $private, int $bytes): void {
+    $free=disk_free_space($private);
+    ensure_ok($free!==false && $free>=$bytes+10*BLOCK,'space');
+}
+function previous_release(string $root, string $body): array {
+    $input=json_decode($body,true,8,JSON_THROW_ON_ERROR);
     $live=$root.'/weekly-release.json';
-    ensure_ok(is_file($live) && !is_link($live),'no_release');
+    ensure_ok(!is_link($live) && is_file($live) && hash_file('sha256',$live)===($input['marker']??null),'previous');
     $old=json_decode(file_get_contents($live),true,16,JSON_THROW_ON_ERROR);
-    ensure_ok(hash('sha256',$previous)===($old['edge']['candidateBeforeManifestSha256']??null),'previous');
-    $read=static function(string $name) use ($files,$private): string {
-        ensure_ok(isset($files[$name]) && $files[$name][1]>0,'required_file');
-        return file_get_contents($private.'/item-'.$files[$name][0]);
+    $rows=$input['rows']??null;
+    ensure_ok(is_array($rows) && count($rows)>0 && count($rows)<1500 &&
+        hash('sha256',canonical($rows))===($old['edge']['candidateBeforeManifestSha256']??null),'previous');
+    $previous=[]; $last=''; $total=0;
+    foreach ($rows as $row) {
+        ensure_ok(is_array($row) && count($row)===3,'previous_row');
+        [$name,$size,$hash]=$row;
+        ensure_ok(is_string($name) && strcmp($name,$last)>0 && safe_name($name,true) &&
+            $name!=='weekly-release.json' && is_int($size) && $size>0 && $size<=8*BLOCK &&
+            is_string($hash) && preg_match('~^[a-f0-9]{64}$~D',$hash),'previous_row');
+        $previous[$name]=[$name,$size,$hash];
+        $last=$name;
+        $total+=$size;
+    }
+    $previous['weekly-release.json']=['weekly-release.json',filesize($live),$input['marker']];
+    ensure_ok($total+filesize($live)<=32*BLOCK,'previous_size');
+    ksort($previous,SORT_STRING);
+    return $previous;
+}
+function validate_site(array $rows, array $stage, array $previous): void {
+    $read=static function(string $name) use ($stage): string {
+        ensure_ok(isset($stage[$name]),'required_file');
+        return file_get_contents($stage[$name]);
     };
     $release=json_decode($read('weekly-release.json'),true,16,JSON_THROW_ON_ERROR);
-    $rows=[]; $search=false; $app=false; $style=false;
-    ksort($files,SORT_STRING);
-    foreach ($files as $name=>[$i,$size]) {
-        if ($name==='weekly-release.json') continue;
-        $data=$read($name);
-        $rows[]=[$name,$size,hash('sha256',$data)];
-        $search=$search || str_starts_with($name,'assets/chunks/@localSearchIndexroot.');
-        $app=$app || str_starts_with($name,'assets/app.');
-        $style=$style || str_starts_with($name,'assets/style.');
+    $content=$rows;
+    unset($content['weekly-release.json']);
+    ensure_ok(strlen(canonical(['marker'=>$rows['weekly-release.json'][2],'rows'=>array_values($content)]))<=BLOCK,'next_inventory_size');
+    ensure_ok(hash('sha256',canonical(array_values($content)))===($release['edge']['candidateBeforeManifestSha256']??null),'inventory');
+    $issue=$release['issue']??'';
+    ensure_ok(is_string($issue) && preg_match('~^[0-9]{4}/phase-[1-9][0-9]*$~D',$issue),'issue');
+    $page=$issue.'.html';
+    $origin='https://static.frontend-weekly.com';
+    ensure_ok(($release['edge']['origin']??null)===$origin &&
+        preg_match('~^[a-f0-9]{40}$~D',$release['commit']??'') &&
+        preg_match('~^[a-f0-9]{64}$~D',$release['edge']['build']??'') &&
+        preg_match('~^[a-f0-9]{64}$~D',$release['edge']['inventorySha256']??''),'release');
+    $image=$release['edge']['image']??'';
+    ensure_ok(preg_match('~^'.preg_quote($origin,'~').'/media/([a-f0-9]{64})/(img/bing/[0-9]{8}\.(?:jpe?g|webp|png))$~D',$image,$cover)===1 &&
+        ($rows[$cover[2]][2]??null)===$cover[1],'cover');
+    $pinned=['index.html',$page,$cover[2]];
+    ensure_ok(count($release['files']??[])===count($pinned),'page');
+    foreach ($pinned as $name) ensure_ok(isset($rows[$name]) && $rows[$name][2]===($release['files'][$name]??null),'page');
+
+    $pages=array_fill_keys(json_decode(HISTORY,true,8,JSON_THROW_ON_ERROR),true);
+    foreach ($previous as [$name]) if (str_ends_with($name,'.html')) $pages[$name]=true;
+    $pages[$page]=true;
+    foreach (array_keys($pages) as $name) {
+        if (preg_match('~^([0-9]{4})/~',$name,$year)) $pages[$year[1].'/index.html']=true;
+    }
+    $pages['archive.html']=true;
+    foreach (array_keys($pages) as $name) ensure_ok(isset($rows[$name]),'history');
+    foreach (['rss.xml','sitemap.xml','robots.txt','llms.txt','favicon.svg'] as $name) $read($name);
+    $search=[]; $parts=[]; $searchRows=[];
+    foreach ($rows as [$name]) {
         if (str_ends_with($name,'.html')) {
-            ensure_ok(str_contains($data,'</html>'),'html');
-            preg_match_all('~(?:href|src)="/(assets/[^"?#]+)~',$data,$links);
-            foreach ($links[1] as $asset) ensure_ok(isset($files[$asset]),'reference');
+            ensure_ok(isset($pages[$name]),'unregistered_page');
+            $html=$read($name);
+            ensure_ok(stripos($html,'</html>')!==false,'html');
+            preg_match_all('~\b(?:href|src)\s*=\s*(["\x27])/((?:_astro|pagefind)/[^"\x27?#]+)~i',$html,$refs);
+            foreach ($refs[2] as $ref) ensure_ok(isset($rows[$ref]),'reference');
+        } elseif (str_starts_with($name,'img/')) {
+            ensure_ok($name===$cover[2],'extra_cover');
+        } elseif (str_starts_with($name,'pagefind/')) {
+            [$base,$version,$part]=explode('/',$name,3);
+            $search[$base.'/'.$version]=true;
+            $parts[explode('/',$part)[0]]=true;
+            $searchRows[]=[$part,$rows[$name][1],$rows[$name][2]];
         }
     }
-    ensure_ok(hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES))===
-        ($release['edge']['candidateBeforeManifestSha256']??null),'inventory');
-    $page=$release['issue'].'.html';
-    ensure_ok($app && $style && $search && isset($files[$page],$files['sitemap.xml']) &&
-        str_contains($read('index.html'),'/'.$release['issue']),'navigation');
-    foreach (['index.html',$page] as $name) {
-        ensure_ok(hash('sha256',$read($name))===($release['files'][$name]??null),'page');
+    ensure_ok(preg_match('~<a\b[^>]*?\shref\s*=\s*(["\x27])/'.preg_quote($page,'~').'\1~i',$read('index.html'))===1,'navigation');
+    ensure_ok(count($search)===1 && isset($parts['index'],$parts['fragment']),'search');
+    $dir=array_key_first($search).'/';
+    ensure_ok($dir==='pagefind/'.substr(hash('sha256',canonical($searchRows)),0,16).'/','search_version');
+    $read($dir.'pagefind.js');
+    $entry=json_decode($read($dir.'pagefind-entry.json'),true,8,JSON_THROW_ON_ERROR);
+    ensure_ok(is_string($entry['version']??null) && !empty($entry['languages']),'search_entry');
+    foreach ($entry['languages'] as $lang=>$meta) {
+        ensure_ok(isset($meta['hash']) && ($meta['page_count']??0)>0,'search_language');
+        $read($dir.'pagefind.'.$meta['hash'].'.pf_meta');
+        $read($dir.'wasm.'.($meta['wasm']??'unknown').'.pagefind');
     }
-    $map=json_decode($read('hashmap.json'),true,4,JSON_THROW_ON_ERROR);
-    ensure_ok(isset($map['index.md'],$map[str_replace('/','_',$release['issue']).'.md']),'map');
-    foreach ($map as $key=>$token) {
-        $base='assets/'.$key.'.'.$token;
-        ensure_ok(isset($files[$base.'.js'],$files[$base.'.lean.js'],
-            $files[str_replace('_','/',substr($key,0,-3)).'.html']),'module');
-    }
-    $remove=[];
-    foreach (json_decode($previous,true,4,JSON_THROW_ON_ERROR) as [$name,$size,$digest]) {
-        if (str_ends_with($name,'.html')) ensure_ok(isset($files[$name]),'history');
-        if (isset($files[$name]) ||
-            !preg_match('~^assets/(?:chunks/)?[a-zA-Z0-9_@-]+(?:[.][a-zA-Z0-9_@-]+)*[.](?:js|css|woff2)$~D',$name)) continue;
-        $path=$root.'/'.$name;
-        ensure_ok(!is_link($path),'old_link');
-        if (!file_exists($path)) continue;
-        ensure_ok(realpath($path)===$path && is_file($path) && is_writable(dirname($path)) &&
-            filesize($path)===$size && hash_file('sha256',$path)===$digest,'old_asset');
-        $remove[]=$path;
-    }
-    return $remove;
 }
-function publish_zip(string $zip, string $private, string $root, string $previous): array {
-    $z=new ZipArchive();
-    ensure_ok($z->open($zip, ZipArchive::RDONLY)===true,'zip');
-    $files=[]; $total=0;
-    ensure_ok($z->numFiles>0 && $z->numFiles<=1500,'count');
-    for ($i=0;$i<$z->numFiles;$i++) {
-        $stat=$z->statIndex($i);
-        $name=$stat['name'];
-        // Never accept a server-side script, configuration, arbitrary path or alias.
-        ensure_ok(strlen($name)<=240 && preg_match('~^(?:[0-9]{4}/[A-Za-z0-9_-]+\.html|(?:index|404|tools|program)\.html|(?:hashmap|weekly-release)\.json|sitemap\.xml|assets/(?:chunks/)?[a-zA-Z0-9_@-]+(?:\.[a-zA-Z0-9_@-]+)*\.(?:js|css|woff2)|img/bing/[0-9]{8}\.(?:jpe?g|webp|png))$~D',$name)
-            && !preg_match('~\.(?:php[0-9]*|phtml|phar|cgi|pl|shtml|asp|py)\.~i',$name)
-            && !isset($files[$name]),'path');
-        $size=$stat['size'];
-        $total+=$size;
-        ensure_ok($size>=0 && $size<=8*BLOCK && $total<=32*BLOCK,'size');
-        $path=$root;
-        foreach (explode('/',$name) as $part) {
-            $path.='/'.$part;
-            ensure_ok(!is_link($path) && (!file_exists($path) ||
-                ($path===$root.'/'.$name ? is_file($path) : is_dir($path))),'destination');
-        }
-        $files[$name]=[$i,$size];
-    }
-    ensure_ok(isset($files['index.html'], $files['weekly-release.json']),'incomplete');
-    // Verify all decompressed bytes before replacing any page. Never extract ZIP paths directly.
-    $order=array_keys($files);
-    usort($order,static fn($a,$b)=>priority($a)<=>priority($b));
-    $mask=umask(0022);
+function backup_release(string $private, string $root, array $previous, array $candidate, string $candidateMarker, string $epoch): string {
+    $from=$previous['weekly-release.json'][2];
+    $to=$candidate['weekly-release.json'][2];
+    ensure_ok($from!==$to,'already_live');
+    $id=hash('sha256',$from.$to.$epoch);
+    $backup=$private.'/backup-'.$id;
+    $building=$backup.'.building';
+    space_for($private,array_sum(array_column($previous,1)));
+    ensure_ok(!file_exists($backup) && !is_link($building) && mkdir($building,0700),'backup_exists');
+    $created=[];
     try {
-        foreach ($files as $name=>[$i,$size]) {
-            $data=$z->getFromIndex($i,$size+1);
-            ensure_ok(is_string($data) && strlen($data)===$size &&
-                sprintf('%u',crc32($data))===sprintf('%u',$z->statIndex($i)['crc']),'decode');
-            $temp=$private.'/item-'.$i;
-            ensure_ok(!is_link($temp) && file_put_contents($temp,$data)===$size &&
-                hash_file('sha256',$temp)===hash('sha256',$data),'stage');
-            if (str_starts_with($name,'assets/') && is_file($root.'/'.$name)) {
-                ensure_ok(hash_file('sha256',$root.'/'.$name)===hash('sha256',$data),'immutable_asset');
+        foreach (array_values($previous) as $i=>[$name,$size,$h]) {
+            $path=destination($root,$name);
+            $copy=$building.'/item-'.$i;
+            $created[]=$copy;
+            ensure_ok(is_file($path) && filesize($path)===$size && copy($path,$copy) &&
+                hash_file('sha256',$copy)===$h,'previous_bytes');
+        }
+        $preserved=[];
+        foreach ($candidate as [$name,$size,$h]) {
+            $path=destination($root,$name);
+            if (!is_file($path)) continue;
+            $immutable=str_starts_with($name,'_astro/') || str_starts_with($name,'pagefind/') || str_starts_with($name,'img/');
+            if ($immutable) ensure_ok(hash_file('sha256',$path)===$h,'immutable_asset');
+            if (!isset($previous[$name])) {
+                ensure_ok($immutable,'unmanaged');
+                $preserved[]=$name;
             }
         }
-        $z->close();
-        $remove=validate_site($files,$private,$root,$previous);
-        foreach ($order as $name) {
-            $parent=dirname($root.'/'.$name);
-            ensure_ok((is_dir($parent)||mkdir($parent,0755,true)) && realpath($parent)===$parent && is_writable($parent),'mkdir');
-        }
-        foreach ($remove as $path) ensure_ok(unlink($path),'prune');
-        foreach ($order as $name) {
-            ensure_ok(rename($private.'/item-'.$files[$name][0],$root.'/'.$name),'replace');
-        }
+        $manifest=canonical(['epoch'=>$epoch,'previous'=>array_values($previous),'candidate'=>array_values($candidate),
+            'preserved'=>$preserved,'candidateMarker'=>$candidateMarker]);
+        $created[]=$building.'/backup.json';
+        ensure_ok(file_put_contents($building.'/backup.json',$manifest)===strlen($manifest) && rename($building,$backup),'backup');
     } finally {
-        umask($mask);
-        foreach ($files as [$i]) {
-            $temp=$private.'/item-'.$i;
-            if (is_file($temp)) @unlink($temp);
+        if (is_dir($building)) {
+            foreach ($created as $file) if (is_file($file)) unlink($file);
+            rmdir($building);
         }
     }
-    return [count($files),count($remove)];
+    return $id;
+}
+function publish_zip(string $zip, string $private, string $root, string $body, string $epoch): array {
+    $previous=previous_release($root,$body);
+    $z=new ZipArchive();
+    ensure_ok(filesize($zip)<=16*BLOCK && $z->open($zip,ZipArchive::RDONLY)===true,'zip');
+    $rows=[]; $stage=[]; $total=0;
+    try {
+        ensure_ok($z->numFiles>0 && $z->numFiles<=1500,'count');
+        for ($i=0;$i<$z->numFiles;$i++) {
+            $stat=$z->statIndex($i);
+            $name=$stat['name']; $size=$stat['size'];
+            ensure_ok(safe_name($name) && !isset($rows[$name]),'path');
+            ensure_ok($z->getExternalAttributesIndex($i,$os,$attr) &&
+                !($attr&16) && ($os!==3 || in_array(($attr>>16)&0170000,[0,0100000],true)),'link');
+            $total+=$size;
+            ensure_ok($size>0 && $size<=8*BLOCK && $total<=32*BLOCK,'size');
+            destination($root,$name);
+            $rows[$name]=[$name,$size,null];
+        }
+        space_for($private,$total+array_sum(array_column($previous,1)));
+        for ($i=0;$i<$z->numFiles;$i++) {
+            $stat=$z->statIndex($i); $name=$stat['name']; $size=$stat['size'];
+            $data=$z->getFromIndex($i,$size+1);
+            ensure_ok(is_string($data) && strlen($data)===$size &&
+                sprintf('%u',crc32($data))===sprintf('%u',$stat['crc']),'decode');
+            $h=hash('sha256',$data);
+            $temp=$private.'/item-'.$i;
+            ensure_ok(!is_link($temp),'stage');
+            $stage[$name]=$temp;
+            ensure_ok(file_put_contents($temp,$data)===$size && hash_file('sha256',$temp)===$h,'stage');
+            $rows[$name][2]=$h;
+        }
+        ksort($rows,SORT_STRING);
+        validate_site($rows,$stage,$previous);
+        $backup=backup_release($private,$root,$previous,$rows,file_get_contents($stage['weekly-release.json']),$epoch);
+        $order=array_keys($rows);
+        usort($order,static fn($a,$b)=>priority($a)<=>priority($b));
+        $pending=$private.'/v3-pending';
+        ensure_ok(file_put_contents($pending,$backup)===strlen($backup),'pending');
+        foreach ($order as $name) {
+            $dest=destination($root,$name);
+            $parent=dirname($dest);
+            if (!is_dir($parent)) {
+                $mask=umask(0022);
+                try { ensure_ok(mkdir($parent,0755,true),'mkdir'); } finally { umask($mask); }
+            }
+            ensure_ok(realpath($parent)===$parent && chmod($stage[$name],0644) && rename($stage[$name],$dest),'replace');
+        }
+        ensure_ok(unlink($pending),'pending_cleanup');
+        return [count($rows),$backup];
+    } finally {
+        $z->close();
+        foreach ($stage as $temp) if (is_file($temp)) unlink($temp);
+    }
 }
 
 $root=realpath(__DIR__);
-$endpoint='/weekly-release-intake-v2.php';
+$endpoint='/weekly-release-intake-v3.php';
 if (!weekly_aliyun_https($_SERVER) || !$root || basename($root)!=='public' ||
     realpath($_SERVER['DOCUMENT_ROOT']??'')!==$root || is_link(__FILE__) ||
     realpath(__FILE__)!==$root.$endpoint ||
@@ -153,10 +247,12 @@ if (!is_string($body) || strlen($body)>BLOCK || !in_array($op,['inspect','chunk'
     || !preg_match('/^[0-9]{10}$/D',$id) || (int)$id<time()-900 || (int)$id>time()+30
     || !preg_match('/^[a-f0-9]{64}$/D',$hash) || !preg_match('/^(?:[0-9]|1[0-5])$/D',$index)
     || (($op==='inspect')!==($body==='')) || !$sig ||
-    openssl_verify(implode("\n",['weekly-direct-v2',$op,$id,$hash,$index,hash('sha256',$body)]),$sig,$pub,OPENSSL_ALGO_SHA256)!==1)
+    openssl_verify(implode("\n",['weekly-direct-v3',$op,$id,$hash,$index,hash('sha256',$body)]),$sig,$pub,OPENSSL_ALGO_SHA256)!==1)
     reply(403,['error'=>'proof']);
 $private=dirname($root).'/.weekly-direct';
-if ($op==='inspect') reply(200,['protocol'=>'weekly-direct-v2','zip'=>class_exists('ZipArchive'),
+$ready=static fn()=>!file_exists($root.'/weekly-release-intake-v2.php') && !is_link($root.'/weekly-release-intake-v2.php')
+    && !file_exists($private.'/v3-pending');
+if ($op==='inspect') reply(200,['protocol'=>'weekly-direct-v3','zip'=>class_exists('ZipArchive'),'ready'=>$ready(),
     'current'=>is_file($root.'/weekly-release.json')?hash_file('sha256',$root.'/weekly-release.json'):null]);
 umask(0077);
 try {
@@ -164,8 +260,9 @@ try {
         (fileperms($private)&0077)===0,'private');
     $lock=fopen($private.'/lock','c');
     ensure_ok($lock && flock($lock,LOCK_EX|LOCK_NB),'busy');
-    $state=$private.'/state';
-    $zip=$private.'/payload.zip';
+    ensure_ok($ready(),'writer_unavailable');
+    $state=$private.'/v3-state';
+    $zip=$private.'/v3-payload.zip';
     $old=is_file($state)?json_decode(file_get_contents($state),true,8,JSON_THROW_ON_ERROR):[0,'',false];
     $save=static function(bool $done) use ($state,$id,$hash): void {
         $raw=json_encode([(int)$id,$hash,$done]);
@@ -179,19 +276,29 @@ try {
         ensure_ok((int)$id===$old[0] && $hash===$old[1] && !$old[2],'stale');
     }
     if ($op==='chunk') {
+        $offset=(int)$index*BLOCK;
+        $length=filesize($zip);
+        ensure_ok(is_int($length) && $offset<=$length,'chunk_order');
         $f=fopen($zip,'r+b');
-        ensure_ok($f && fseek($f,(int)$index*BLOCK)===0 && fwrite($f,$body)===strlen($body) && fflush($f),'write');
+        ensure_ok($f && fseek($f,$offset)===0,'seek');
+        if ($offset===$length) {
+            space_for($private,strlen($body));
+            ensure_ok(fwrite($f,$body)===strlen($body) && fflush($f),'write');
+        } else {
+            ensure_ok($offset+strlen($body)===$length || strlen($body)===BLOCK,'chunk_length');
+            ensure_ok(fread($f,strlen($body))===$body,'chunk_mismatch');
+        }
         fclose($f);
         reply(200,['chunk'=>(int)$index]);
     }
     try {
         ensure_ok(hash_file('sha256',$zip)===$hash,'digest');
-        [$count,$removed]=publish_zip($zip,$private,$root,$body);
+        [$count,$backup]=publish_zip($zip,$private,$root,$body,$id);
     } finally {
         $cleaned=unlink($zip);
         $save(true);
     }
-    reply(200,['published'=>true,'files'=>$count,'sha256'=>$hash,'removed'=>$removed,'cleaned'=>$cleaned]);
+    reply(200,['published'=>true,'files'=>$count,'sha256'=>$hash,'removed'=>0,'backup'=>$backup,'cleaned'=>$cleaned]);
 } catch (Throwable $e) {
     reply(409,['error'=>get_class($e)===RuntimeException::class?$e->getMessage():'io']);
 }

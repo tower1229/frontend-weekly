@@ -1,0 +1,60 @@
+# 切换站点与恢复
+
+本页面向有发布权限的维护者。首次迁移只更换站点和发布工具，继续展示已上线的最后一期。下一期单独按[周一流程](../.github/weekly-actions.txt)发刊。当前仅完成[本机验证](astro-acceptance.md)，本文没有授权切换线上分支、接收器或调度。
+
+## 一、选择可用的版本
+
+1. 记录双域 `weekly-release.json` 原始字节摘要、期号、发布提交、主站包、[上期清单](../content/v2-inventory.json)、Edge 回执与当前 `master`、`dev`。核对[基线](astro-migration-baseline.json)。本次旧站为 `db7f78d9` 的 `2026/phase-6`，受信代码及 Edge 已到 `963855a3`。两者用途不同。任一站点发了新一期，先更新基线和真实旧包、复验，再申请窗口。
+2. 在受信 `master` 上整理纯迁移提交 `M`，只带经审阅的实现、测试和必要配置与文档。改版分支继承了未发草稿，**不可整枝并入 master**。用 `git diff --name-status --no-renames "$PREVIOUS" "$M" -- '[0-9][0-9][0-9][0-9]/*.md' public/img` 确认相对上次上线没有稿件和媒体变化。检查公开登记表只含 156 期，源稿与旧图无修改。重新检查受信分支上新增的工具变更。
+3. 在干净检出记录 `git rev-parse HEAD` 与 `git rev-parse 'HEAD^{tree}'`。按 [README](../README.md) 复跑锁文件安装、类型检查、离线完整回归和演练。演练脚本固定使用本次迁移基线，禁止拿它替代以后版本的验收。留存可取回的 v2 包、旧分支、旧站点和路由配置、旧接收器校验值和依赖锁文件，验证恢复人员可用。固定当次批准的上一版回执 SHA-256 为 `OLD`，不自动采纳执行途中变化的值。
+4. 记录最近 28 天主要落地页、搜索词、收录错误与真实用户体验。在站长数据暂不可取时，明确空缺及补采时间。复核主域、www、镜像、静态域的实际状态码、缓存与规范网址。预先确定切换、观察和恢复的负责人、时限与暂停条件。
+
+## 二、主机与执行权限
+
+- 保持 `WEEKLY_PUBLISH_ENABLED=false`，等所有在途任务结束，排除本地和 GitHub 重复调度。保留之前的开关和环境保护。确认 `weekly-production` 只授予受信的 `master`，密钥仅供签名步骤。未经授权，不更改保护、签名材料或定时任务。
+- 确认主域和 www 共用 HTTPS 站点 `htdocs/public`，PHP 有 OpenSSL、ZipArchive、私有同盘目录 `htdocs/.weekly-direct` 的读写权和互斥锁。私有目录只允许所属用户访问。实测单个 1 MiB 请求、请求超时、签名时钟、文件数与响应头。确认能够以同一文件系统上的受信身份运行 Python 恢复。只有上传权限、无法访问私有备份或没有恢复通道时，先停在切换前。
+- 授权人员在可信目录用 `python3 -B deploy/aliyun/direct.py render "$NEW_DIR"` 生成新入口。输出目录事先不存在。核对摘要后分开安装 `/weekly-release-intake-v3.php`，接收器、密钥和主机配置都不入静态包。`python3 -B deploy/aliyun/direct.py inspect` 分别检查两域，验证协议、ZIP、当前回执和写入就绪状态。共存时 v3 拒写。正式转换必须先隔离 v2 入口，确认没有 `v3-pending`，再复核两域 `ready=true`。
+- 主机面板实测用量记为 `USED`，单位 MiB，包含历史包、私有备份、暂存和非站点文件。每次更新仓库变量 `WEEKLY_USED_MIB`。脚本测正向及恢复峰值，两者都须在 200 MiB 内额外留 10 MiB。还须核实空间计费口径、目录开销和平台自有限制。v3 新包限制为压缩 16 MiB、展开 32 MiB、1,500 个文件、单件 8 MiB、路径 240 字节。上期清单请求限 1 MiB。超过任一上限应停发并重新评估。
+- 保存 EdgeOne 原分支、运行时、构建命令、输出目录与缓存策略。目标为 Node 24.22.3、锁定依赖的 `corepack yarn install --frozen-lockfile --non-interactive --ignore-scripts`、`corepack yarn build` 和 `dist`。平台实际检出提交必须可验证。比对两个环境的图像编码、Pagefind 分片和完整构建摘要。Pages 随 [deploy.yml](../.github/workflows/deploy.yml) 改用 `dist`，正式分支推进可能先更新镜像，不能据此判定阿里云已切换。
+- 预验 `.html`、`/YYYY/`、`/YYYY/index.html`、中文 PDF、带参数图片、真实 404、CSS、JS、WebP、JSON、RSS、SVG、WASM 和 Pagefind 二进制分片的状态、类型与缓存。`*.pagefind` 是 WASM，检查实际响应。HTML、回执和订阅需能及时重新验证，带摘要的资源才长期缓存。确认原 `/img/` 映射可用。运行 `node scripts/legacy-media-rules.mjs --apache` 可打印 72 条旧图精确规则，先在主机验证目标与摘要，再由有权限的维护者单独启用。主站 ZIP 不修改主机路由。
+
+## 三、只换站点
+
+首次迁移准备可先于上线。`M` 是审核过的完整提交号，`A`、`B` 为两个尚不存在的私有工作目录，第一份命令输出的候选摘要记为 `PROOF`。两次构建须分别从相同提交和锁文件出发，尽量覆盖真实运行器。命令从仓库根目录执行。
+
+```sh
+python3 -B scripts/weekly-actions.py prepare-migration --dir "$A" --commit "$M" --previous-marker "$OLD"
+EXPECTED_PROOF="$PROOF" python3 -B scripts/weekly-actions.py prepare-migration --dir "$B" --commit "$M" --previous-marker "$OLD"
+```
+
+对照两份清单、构建 ID、ZIP 和摘要。获准窗口内，先以正常受保护流程将受信 `master` 更新到 `M`，确认 Edge 回执同提交，等待静态域全部旧图与新增媒体就绪。以下预检会读取真实双域和接收器，需要上述授权。检出必须干净且 `HEAD` 与远端 `master` 均为 `M`。预检不推送、不上传，不可视为已经通过完整的 Edge 与发布后检查。
+
+```sh
+python3 -B scripts/weekly-publish.py --actions-dir "$A" --proof "$PROOF" --migrate "$M" --previous-marker "$OLD" --used-mib "$USED" --preflight
+```
+
+核对 `preflight_ok` 及主机实测余量。确认域名、分支、源稿与上一版回执未变。**仅在正式签发已获批准且无在途投递时**，使用上述完全相同的参数去掉 `--preflight` 执行一次。工具复核 Edge 及新旧媒体、写入本机投递意图、签发并逐域读回。PHP 完成全包校验和备份才替换文件，回执最后落盘。逐文件替换期间可能短时混用两个版本，保留旧资源。
+
+按 `.weekly-local/<M>/` 的 `sending.json`、`receipt.json` 和 `report.json` 关联归档。逐域核对候选全部文件、原图与别名、年份入口、缺页和浏览器结果。独立抽查首页、归档、历史片段、当期大图、评论、搜索、RSS、地图、统计以及主机头部。记录备份标识和耗时。首切不推进 `dev`，不改期号。
+
+双域通过后，按原分支规则把 `M` 合回当时的 `dev`。本次演练唯一冲突是已淘汰的 `.vitepress/config.mts`，确认它只有旧侧栏变动再保留删除。合并前后比对草稿和媒体的 Git 对象，核对 `M..dev` 只多允许的下一期稿件与对应封面。出现额外差异、并发供稿或新期号时先复查，不能用演练结果覆盖新稿。预检周一流程通过后再单独授权启用调度。
+
+## 四、常规发刊和故障处置
+
+[周一工作流](../.github/workflows/weekly-publish.yml) 按当前稿件提交 `H` 生成只追加一条登记的 `C`，无签名准备和独立重建通过才交给签发作业。先留存 `weekly-input` 与 `weekly-intent`，再尝试原子快进、Edge 校验、单次签发、两域读回。只在两域通过后向 `dev` 放入下一期空稿。`weekly-progress` 留最近阶段，可能因运行器停止而缺失。三种制品配置保留 35 天，实际保留期需在仓库核实，有保留需要时提前转存至既有受控归档。镜像通过[复用工作流](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)显式调用，避免依赖令牌推送产生的[后续触发](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)。
+
+| 观察到的状态 | 安全处置 |
+| --- | --- |
+| 推送前失败或未达刊发条件 | 核对分支未动。保留原稿、期号和错误原因，修复后按正常窗口处理 |
+| 分支已推进，Edge 超时或资源不符 | 停止签发，锁定同一次运行的证据。分别记录分支、镜像、Edge 和双域版本。核实未发生投递后另行决定继续或恢复 |
+| 已记录投递意图、网络中断或响应丢失 | 停止所有写入。比对双域回执、全部文件、接收器状态、备份与运行记录。不能仅凭旧回执、缺少报告或任务失败推断未写入。禁止重跑发包 |
+| 双域不一致、主机部分替换或 `v3-pending` 存在 | 保全备份、私有日志和现场，排除缓存误差。明确目标版本并经授权恢复，不手工删除待恢复标记 |
+| 两域已通过，后续建稿或 Pages 失败 | 核对已有稿件和分支，仅补缺失空稿或同提交镜像。不得再次签发 |
+
+本机迁移留有同一份 `sending.json` 时用 `python3 -B scripts/weekly-publish.py --verify "$M"`。定时运行需先取同一笔 `weekly-input`，按原目录结构和 `weekly-intent` 的独立摘要运行 `python3 -B scripts/weekly-publish.py --verify "$C" --actions-dir "$INPUT" --proof "$PROOF"`。两者只读核验线上版本并写本地证据。
+
+## 五、恢复与跟踪
+
+1. 保持停发，确认独占维护窗口、目标备份标识、上版真实 ZIP、回执、权限和容量。由获准人员在主机同一文件系统运行 `python3 -B deploy/aliyun/direct.py restore-local "$BACKUP"`，其中 `BACKUP` 为绝对路径 `…/htdocs/.weekly-direct/backup-<64 位标识>`。工具持同一把锁，核实备份和当前字节，恢复历史版本并把本次独有的受管文件移入隔离目录，最后还原回执。发现未知变化立即停止。无网络恢复入口。
+2. 恢复上一版 Edge 构建和原路由、镜像设置。若退回 v2，恢复原 VitePress 提交、依赖、原输出目录（通常为 `.vitepress/dist`，以保存值为准），隔离 v3 后方可恢复旧接收器。用保存的旧版验证工具及旧包逐域核验，复查两个分支与线上版本、在途稿件和调度状态，禁止强推。故障后必须重新验证下一次执行可用。
+3. 当日、次日、第 7 天和第 28 天留存双域状态、日志、站长数据与流量差异。单列首次周一执行和首次成功发刊。恢复窗口结束、无旧页面引用、确认归属与摘要且另获清理授权后，才能清理冗余旧静态资源、旧入口和过期备份。
