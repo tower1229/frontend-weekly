@@ -17,7 +17,7 @@ globalThis.fetch=async (url,options)=>{
   return new Response(readFileSync(join(dist,path)))
 }
 await import('./verify-weekly-edge-candidate.mjs')
-assert.equal(requests,4+2*current.media)
+assert.equal(requests,9+2*current.media)
 mode='stale'
 await assert.rejects(import('./verify-weekly-edge-candidate.mjs?stale'),{code:'ERR_ASSERTION'})
 mode='missing'

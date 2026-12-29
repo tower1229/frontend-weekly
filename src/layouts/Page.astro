@@ -1,0 +1,40 @@
+---
+import BaseLayout from './BaseLayout.astro'
+import { name, absolute, type Metadata } from '../lib/seo'
+import { issues, previewKey } from '../lib/publication'
+interface Props { meta: Metadata }
+const { meta } = Astro.props
+const url = absolute(meta.url)
+const cover = meta.cover
+const image = cover && absolute(cover.src.split('?')[0])
+const current = await issues()
+---
+<BaseLayout title={meta.title} recentIssues={current.slice(0, 6)}>
+  <Fragment slot="head">
+    <meta name="description" content={meta.description} />
+    {(meta.noindex || previewKey()) && <meta name="robots" content="noindex" />}
+    {!meta.noindex && <link rel="canonical" href={url} />}
+    <meta property="og:site_name" content={name} />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:type" content={meta.article ? 'article' : 'website'} />
+    <meta property="og:url" content={url} />
+    <meta property="og:title" content={meta.title} />
+    <meta property="og:description" content={meta.description} />
+    {meta.date && <meta property="article:published_time" content={meta.date} />}
+    <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
+    <meta name="twitter:title" content={meta.title} />
+    <meta name="twitter:description" content={meta.description} />
+    {image && cover && (
+      <>
+        <meta property="og:image" content={image} />
+        <meta property="og:image:width" content={String(cover.width)} />
+        <meta property="og:image:height" content={String(cover.height)} />
+        <meta property="og:image:alt" content={cover.alt} />
+        <meta name="twitter:image" content={image} />
+        <meta name="twitter:image:alt" content={cover.alt} />
+      </>
+    )}
+    {meta.data && <script type="application/ld+json" is:inline set:html={JSON.stringify(meta.data).replaceAll('<', '\\u003c')} />}
+  </Fragment>
+  <slot />
+</BaseLayout>

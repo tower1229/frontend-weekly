@@ -1,0 +1,470 @@
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html { scrollbar-gutter: stable; }
+
+  /* Let iOS supply the Dynamic Type size. Each text role keeps its own family. */
+  @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+    html { font: -apple-system-body; }
+  }
+
+  body {
+    margin: 0;
+    background: var(--sheet);
+    color: var(--ink);
+    font: 1rem/1.65 var(--sans);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  figure {
+    margin: 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "Weekly Lining", var(--serif);
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+
+  p {
+    line-height: 1.86;
+    color: var(--body);
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button,
+  input {
+    color: inherit;
+    font: inherit;
+  }
+
+  button {
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  svg {
+    flex-shrink: 0;
+    vertical-align: middle;
+  }
+
+  :where(a, button, input, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  [id] {
+    scroll-margin-top: 1rem;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+}
+
+.site-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  max-width: 1336px;
+  margin-inline: auto;
+  padding-inline: 68px;
+}
+
+.site-wrap > main {
+  width: 100%;
+}
+
+.skip-link {
+  position: absolute;
+  top: .5rem;
+  left: 1rem;
+  z-index: 5;
+  padding: .5rem 1rem;
+  background: var(--sheet);
+  color: var(--accent);
+  transform: translateY(calc(-100% - 1rem));
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.icon-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: .55rem;
+}
+
+.icon-control {
+  display: inline-grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+}
+
+:is(.icon-control, .icon-link, .site-nav a, .site-footer a):hover {
+  color: var(--accent);
+}
+
+.masthead {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  min-height: 134px;
+  padding-block: 22px 21px;
+}
+
+.masthead-english {
+  display: grid;
+  justify-self: start;
+  gap: 7px;
+  line-height: 1;
+}
+
+.masthead-english i {
+  font: italic 22px/1 var(--serif);
+  letter-spacing: -.6px;
+}
+
+.masthead-english span {
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 2.65px;
+  color: var(--muted);
+}
+
+.masthead-brand {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.masthead-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 900 46px/1.22 var(--serif);
+  letter-spacing: .065em;
+  white-space: nowrap;
+}
+
+.masthead-tagline {
+  font-size: 13px;
+  letter-spacing: .18em;
+  line-height: 1.5;
+}
+
+.masthead-controls {
+  display: flex;
+  justify-self: end;
+  align-items: center;
+  gap: 2px;
+}
+
+.theme-toggle svg {
+  display: block;
+}
+
+.theme-toggle[aria-pressed="true"] .theme-moon,
+.theme-toggle[aria-pressed="false"] .theme-sun {
+  display: none;
+}
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  column-gap: clamp(22px, 4.7vw, 80px);
+  padding-block: 5px;
+  border-top: 1.6px solid var(--ink);
+  border-bottom: 1px solid var(--line);
+  font-size: .90625rem;
+  font-weight: 500;
+}
+
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  text-align: center;
+  letter-spacing: .03em;
+}
+
+.site-nav [aria-current="page"] {
+  color: var(--accent);
+}
+
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-top: auto;
+  padding: 30px 0 40px;
+  border-top: 1px solid var(--ink);
+  color: var(--muted);
+  font-size: .8125rem;
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+  font: 700 20px/1.3 var(--serif);
+}
+
+.legacy-links,
+.legacy-community {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .35rem 1.2rem;
+}
+
+.legacy-links {
+  flex-basis: 100%;
+  font-size: .75rem;
+}
+
+.legacy-community {
+  gap: .35rem .65rem;
+}
+
+.legacy-links a {
+  text-decoration: underline;
+  text-decoration-color: var(--divider);
+  text-underline-offset: .2em;
+}
+
+.legacy-links :target,
+.masthead-brand:target,
+#在线阅读:target {
+  outline: 1px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.photo-link {
+  display: block;
+}
+
+.photo-link:hover img {
+  opacity: .94;
+}
+
+.issue-cover {
+  position: relative;
+}
+
+.cover-source::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.cover-source:hover + .cover-caption #cover-source-caption {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.cover-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--cover-ratio, 1.65);
+  object-fit: cover;
+}
+
+.cover-caption {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 11px;
+  color: var(--muted);
+  font: .75rem/1.6 var(--sans);
+}
+
+.cover-caption a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.cover-caption svg {
+  margin-inline-end: .2em;
+}
+
+.cover-credit {
+  position: relative;
+}
+
+.cover-caption .cover-credit a {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.issue-dateline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 13px;
+  color: var(--accent);
+  font-size: .875rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+}
+
+.issue-dateline time {
+  display: inline-flex;
+  align-items: center;
+  gap: 13px;
+  color: var(--muted);
+  font: 1rem/1.45 var(--serif);
+  letter-spacing: .035em;
+}
+
+.issue-dateline time::before {
+  content: "";
+  width: 32px;
+  height: 1px;
+  background: var(--accent);
+}
+
+.primary-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  min-height: 49px;
+  padding-inline: 24px;
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--button-ink);
+  font-weight: 600;
+  letter-spacing: .08em;
+}
+
+.primary-link:hover {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+@media (max-width: 970px) {
+  .site-wrap { padding-inline: 32px; }
+  .site-nav { column-gap: 25px; }
+  .masthead { min-height: 112px; }
+  .masthead-title { font-size: 38px; }
+  .masthead-english i { font-size: 19px; }
+}
+
+@media (max-width: 760px) {
+  .site-wrap { padding-inline: 20px; }
+  .masthead {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-height: 0;
+    padding-block: 20px;
+  }
+  .masthead-english { display: none; }
+  .masthead-brand {
+    justify-items: start;
+    gap: 5px;
+  }
+  .masthead-title {
+    gap: 7px;
+    font-size: clamp(22px, 6.5vw, 31px);
+    letter-spacing: .03em;
+  }
+  .masthead-title .book-mark {
+    width: 19px;
+    height: 23px;
+  }
+  .masthead-tagline {
+    font-size: 11px;
+    letter-spacing: .025em;
+  }
+  .masthead-controls { gap: 0; }
+  .site-nav {
+    padding-block: 1px;
+    column-gap: 22px;
+    font-size: .8125rem;
+  }
+  .site-nav a { letter-spacing: 0; }
+  .site-nav svg { width: 11px; }
+  .site-footer {
+    padding-block: 22px;
+    gap: 4px 18px;
+    font-size: .75rem;
+  }
+  .footer-brand { flex-basis: 100%; }
+  .legacy-links { padding-top: .5rem; }
+  .cover-caption {
+    flex-direction: column;
+    align-items: start;
+    row-gap: 1px;
+    margin-top: 7px;
+    font-size: .6875rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .site-wrap { padding-inline: 15px; }
+  .site-nav { column-gap: 16px; }
+  .masthead-tagline {
+    font-size: 10.5px;
+    letter-spacing: 0;
+  }
+}
+
+@media (max-width: 330px) {
+  .masthead { justify-content: center; }
+  .masthead-brand { justify-items: center; }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

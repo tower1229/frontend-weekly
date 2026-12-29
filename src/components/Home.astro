@@ -1,0 +1,73 @@
+---
+import Cover from './Cover.astro';
+import Icon from './Icon.astro';
+import IssueCard from './IssueCard.astro';
+import type { Issue } from '../lib/types';
+import '../styles/home.css';
+
+interface Props {
+  issues: readonly Issue[];
+}
+
+const { issues } = Astro.props;
+const [latest, ...older] = issues;
+const recent = older.slice(0, 6);
+const years = [...new Set(issues.map((issue) => issue.year))];
+---
+
+<main id="main-content" tabindex="-1" class="home-page">
+  {latest ? (
+    <section class:list={['home-lead', { 'home-lead-no-cover': !latest.cover }]} aria-labelledby="lead-heading">
+      {latest.cover && <Cover cover={latest.cover} />}
+      <div class="home-lead-text">
+        <div class="issue-dateline">
+          <span>{latest.label}</span>
+          {latest.date && latest.date !== latest.label && <time datetime={latest.date}>{latest.date.replaceAll('-', '.')}</time>}
+        </div>
+        <h1 id="lead-heading"><a href={latest.url}>{latest.headline}</a></h1>
+        {latest.summary && <p>{latest.summary}</p>}
+        <div class="lead-actions" id="在线阅读">
+          <a class="primary-link" href={latest.url}>阅读本期 <Icon name="long-arrow" size={32} /></a>
+          {latest.headlines.length > 0 && <span>共 {latest.headlines.length} 篇文章</span>}
+        </div>
+      </div>
+    </section>
+  ) : (
+    <h1 class="home-empty">开发者周刊</h1>
+  )}
+
+  <section class="home-recent" aria-labelledby={recent.length ? 'recent-heading' : undefined}>
+    {recent.length > 0 && (
+      <>
+        <div class="recent-heading">
+          <h2 id="recent-heading">近期周刊</h2>
+          <a class="icon-link" href="/archive.html">查看全部 <Icon name="arrow" /></a>
+        </div>
+        <div class="recent-grid">
+          {recent.map((issue) => <IssueCard issue={issue} />)}
+        </div>
+      </>
+    )}
+    <div class="home-archive" id="archive">
+      <Icon name="spark" />
+      <a class="icon-link" href="/archive.html">浏览历年归档 <Icon name="arrow" /></a>
+    </div>
+    {years.map((year) => (
+      <div class="home-archive-year" id={`archive-${year}`}>
+        <a class="icon-link" href={`/archive.html#archive-${year}`}>进入 {year} 年归档 <Icon name="arrow" /></a>
+      </div>
+    ))}
+  </section>
+</main>
+
+<script>
+  function openArchivedBookmark() {
+    const hash = location.hash;
+    if (hash !== '#archive' && !/^#archive-\d{4}$/.test(hash)) return;
+    const target = document.getElementById(hash.slice(1));
+    if (target) location.replace(`/archive.html${location.search}${hash}`);
+  }
+
+  openArchivedBookmark();
+  window.addEventListener('hashchange', openArchivedBookmark);
+</script>

@@ -1,18 +1,42 @@
 {
-  "name": "frontend-weekly-vitepress",
+  "name": "frontend-weekly",
+  "private": true,
+  "type": "module",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "vitepress dev",
-    "build": "node scripts/build-weekly.mjs",
-    "preview": "vitepress preview"
+  "description": "开发者周刊 · 送给开发者的每周一小时阅读清单",
+  "engines": {
+    "node": ">=24.0.0"
   },
-  "author": "",
-  "license": "ISC",
   "packageManager": "yarn@1.22.22",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "check": "astro check",
+    "build": "node scripts/build-weekly.mjs",
+    "preview": "astro preview",
+    "test": "node scripts/test-all.mjs",
+    "test:content": "node --test scripts/test-issue-content.mjs scripts/check-issue.test.mjs",
+    "test:site": "node scripts/check-site.mjs dist",
+    "test:browser": "node scripts/test-all.mjs --browser",
+    "test:release": "node scripts/test-all.mjs --release",
+    "test:rehearsal": "python3 -B scripts/test-weekly-rehearsal.py",
+    "test:performance": "node scripts/measure-weekly.mjs",
+    "legacy:verify": "node scripts/verify-legacy.mjs",
+    "legacy:routes": "node scripts/legacy-media-rules.mjs"
+  },
   "devDependencies": {
-    "vitepress": "2.0.0-alpha.21"
+    "@astrojs/check": "0.9.12",
+    "@fontsource-variable/noto-serif-sc": "6.0.1",
+    "@types/node": "24.19.2",
+    "astro": "7.5.4",
+    "cheerio": "1.2.0",
+    "fontkitten": "1.0.3",
+    "fontverter": "2.1.0",
+    "markdown-it": "15.2.2",
+    "pagefind": "1.6.0",
+    "playwright-core": "1.66.1",
+    "sharp": "0.35.6",
+    "subset-font": "2.10.0",
+    "typescript": "5.9.3",
+    "yaml": "2.9.1"
   }
 }

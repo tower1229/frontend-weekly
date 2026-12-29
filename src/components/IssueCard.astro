@@ -1,0 +1,23 @@
+---
+import { coverThumbnail } from '../lib/media';
+import type { Issue } from '../lib/types';
+
+interface Props {
+  issue: Issue;
+}
+
+const { issue } = Astro.props;
+const issueNumber = issue.number ? `${issue.year} · 第 ${String(issue.number).padStart(2, '0')} 期` : issue.label;
+---
+
+<article class="issue-card">
+  <a class="photo-link" href={issue.url}>
+    {issue.cover && (
+      <img src={coverThumbnail(issue.cover.src)} alt={issue.cover.alt} width={issue.cover.width} height={issue.cover.height} loading="lazy" decoding="async" />
+    )}
+    <div class="issue-card-number">{issueNumber}</div>
+    <h3>{issue.headline}</h3>
+    {issue.topics.length > 0 && <p>{issue.topics.slice(0, 3).join(' · ')}</p>}
+  </a>
+  {issue.cover?.creditHtml && <div class="issue-card-credit"><Fragment set:html={issue.cover.creditHtml} /></div>}
+</article>

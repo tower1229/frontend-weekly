@@ -37,7 +37,9 @@ assert(files.get(release.issue + '.html').includes('property="og:image" content=
 const get = path => edgeBytes(origin + '/' + path)
 const receipt = JSON.parse(await get('weekly-edge.json'))
 assert.deepEqual(receipt,{commit:current.commit,build:current.build,inventorySha256:release.edge.inventorySha256})
-for (const name of ['index.html',release.issue+'.html','hashmap.json']) {
+const search = current.edge.find(([path]) => /^pagefind\/[0-9a-f]{16}\/pagefind-entry\.json$/.test(path))
+assert(search, 'Missing versioned search index')
+for (const name of ['index.html', release.issue+'.html', 'archive.html', 'sitemap.xml', 'rss.xml', 'robots.txt', 'llms.txt', search[0]]) {
   const expected = current.edge.find(([n])=>n===name)
   assert(expected, name)
   assert.equal(sha(await get(name==='index.html'?'':name)),expected[2],name)

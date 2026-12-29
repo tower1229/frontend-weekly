@@ -1,6 +1,5 @@
 """One local writer for a reviewed dev commit. All production writes are explicit stages."""
 import argparse
-from contextlib import contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import fcntl
@@ -12,7 +11,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from urllib.parse import quote, unquote
@@ -24,6 +22,18 @@ ROOT, LOCAL = m.ROOT, m.ROOT/'.weekly-local'
 EDGE = 'static.frontend-weekly.com'
 MIB = 1024 ** 2
 SMOKE = 'scripts/weekly-smoke.mjs'
+
+
+PUBLIC_ARTIFACT=('selection.json','previous.json','out/prepared.json','out/inventory.json',
+                 'out/weekly-edge.json','out/release.zip')
+
+
+def artifact_proof(folder):
+    entries=[]
+    for name in PUBLIC_ARTIFACT:
+        data=(folder/name).read_bytes()
+        entries.append([name,len(data),direct.digest(data)])
+    return direct.digest(direct.canonical(entries))
 
 
 def read(path):
@@ -63,8 +73,11 @@ def fetch(host, name, conn=None):
             c.close()
 
 
-def live():
-    version = retry(lambda: direct.inspect(False))['current']
+def live(inspection=None):
+    if inspection is None:
+        inspection=retry(lambda:direct.inspect(False))
+        require(inspection.get('ready') is True,'接收器未就绪，检查旧入口和待恢复状态')
+    version = inspection['current']
     for host in direct.HOSTS:
         status, data, _ = retry(lambda: fetch(host,'weekly-release.json'))
         require(status == 200 and direct.digest(data) == version,'双域发布回执不一致')
@@ -104,76 +117,111 @@ def ancestors(parent, child):
     git('merge-base','--is-ancestor',parent,child)
 
 
-def check_master(live_commit, master, head, actions=False):
-    if master in (live_commit, head):
-        return
-    # The scheduled workflow has to land on the default branch before its
-    # first run. Only the automation files may differ from the signed release.
-    require(actions and master == os.environ.get('GITHUB_SHA'), '远端 master 与线上版本不符')
-    ancestors(live_commit, master)
-    changed = git('diff', '--no-renames', '--name-only', live_commit, master).splitlines()
-    require(changed and set(changed) <= {
-        '.github/workflows/weekly-publish.yml', '.github/weekly-actions.txt',
-        'scripts/weekly-publish.py', 'scripts/weekly-actions.py', 'scripts/test-weekly-actions.py',
-    }, 'master 存在发刊自动化以外的未上线改动')
+def require_version(sha):
+    require(isinstance(sha,str) and re.fullmatch('[0-9a-f]{40}',sha),'需要完整提交标识')
+    return sha
 
 
-def count_articles(issue):
-    result = subprocess.run(['node','scripts/check-issue.mjs',issue],cwd=ROOT,
-                            text=True, capture_output=True)
-    print(result.stdout.strip(),flush=True)
-    match = re.search(r'：(\d+) 篇',result.stdout)
-    require(match and (not result.returncode or '未达门槛' in result.stderr),
-            result.stderr.strip() or '核稿失败')
-    return int(match[1])
+def registry(commit):
+    return json.loads(git('show',require_version(commit)+':'+m.REGISTRY))
 
 
-def prepare_replay(folder, commit, issue):
-    # Export tracked build inputs only. Never edit or hide the next draft in dev.
+def check_migration(previous,commit,issue):
+    ancestors(previous,commit)
+    pinned=read(ROOT/'content/v2-inventory.json')
+    require(previous!=commit and pinned['commit']==previous,'纯迁移仅接收已锁定的旧站基准')
+    editions=registry(commit)
+    public={n[:-5] for n,_,_ in pinned['aliyun']
+            if re.fullmatch(r'[0-9]{4}/(?:phase-[1-9][0-9]*|[0-9]{4}-[0-9]{2}-[0-9]{2})\.html',n)}
+    keys=[e['key'] for e in editions]
+    require(keys[-1]==issue and len(keys)==len(public) and set(keys)==public,'迁移不能改变已发期刊集合')
+    changed=git('diff','--no-renames','--name-only',previous,commit,'--','[0-9][0-9][0-9][0-9]/*.md','public/img')
+    require(not changed,'纯迁移不能改变历史稿件、媒体或带入新稿')
+
+
+def candidate_commit(head,issue,date):
+    """The same parent, tree, identity, date and message produce one reviewable commit."""
+    records=registry(head)
+    m.check_order(records[-1]['key'],issue)
+    require(datetime.strptime(date,'%Y-%m-%d').date().isoformat()==date,'拟发刊日期无效')
+    raw=git('show',head+':'+m.REGISTRY)
+    require(raw.rstrip().endswith(']'),'公开登记表结束符缺失')
+    content=(raw.rstrip()[:-1].rstrip()+',\n  '+json.dumps({'key':issue,'date':date},separators=(',',':'))+'\n]\n').encode()
+    require(json.loads(content)==records+[{'key':issue,'date':date}],'登记增量错误')
+    identity={'GIT_AUTHOR_NAME':'weekly-publisher','GIT_COMMITTER_NAME':'weekly-publisher',
+              'GIT_AUTHOR_EMAIL':'weekly-publisher@users.noreply.github.com',
+              'GIT_COMMITTER_EMAIL':'weekly-publisher@users.noreply.github.com',
+              'GIT_AUTHOR_DATE':date+'T00:00:00+08:00','GIT_COMMITTER_DATE':date+'T00:00:00+08:00'}
+    with tempfile.TemporaryDirectory(prefix='weekly-index-') as tmp:
+        env={**os.environ,**identity,'GIT_INDEX_FILE':str(Path(tmp)/'index')}
+        def plumbing(*args,data=None):
+            return subprocess.check_output(['git',*args],cwd=ROOT,env=env,input=data).decode().strip()
+        plumbing('read-tree',head)
+        blob=plumbing('hash-object','-w','--stdin',data=content)
+        plumbing('update-index','--cacheinfo','100644,'+blob+','+m.REGISTRY)
+        tree=plumbing('write-tree')
+        commit=plumbing('commit-tree',tree,'-p',head,'-m','Publish '+issue+' on '+date)
+    require(git('diff','--name-only',head,commit)==m.REGISTRY,'候选含登记表以外改动')
+    return commit
+
+
+def prepare_replay(folder,commit,issue):
     folder.mkdir(mode=0o700)
-    src = folder/'source'
-    src.mkdir()
-    paths = ['.vitepress/config.mts','*.md','public','scripts','deploy/aliyun','package.json','yarn.lock']
-    with subprocess.Popen(['git','archive',commit,'--',*paths],cwd=ROOT,stdout=subprocess.PIPE) as proc:
-        subprocess.run(['tar','-xf','-','-C',src],stdin=proc.stdout,check=True)
-        require(proc.wait()==0,'git archive failed')
-    # Vue scoped CSS includes paths relative to the project. A symlink changes
-    # those IDs. APFS clones keep paths identical without duplicating file data.
-    modules = src/'node_modules'
-    if sys.platform == 'darwin':
-        subprocess.run(['cp','-cR',ROOT/'node_modules',modules],check=True)
-    else:
-        shutil.copytree(ROOT/'node_modules',modules,symlinks=True)
-    subprocess.run(['node','scripts/build-weekly.mjs','--outDir',folder/'dist'],cwd=src,
-                   env={**os.environ,'WEEKLY_ARCHIVE_COMMIT':commit},check=True)
-    run('node','scripts/check-issue.mjs',issue,'--built',folder/'dist')
-    run('node','scripts/weekly-edge-candidate.mjs',folder/'dist',commit,issue,
-        folder/'candidate',folder/'inventory.json')
-    digest = m.rehearse(folder/'candidate',folder)
-    save(folder/'prepared.json',dict(issue=issue,commit=commit,archive=digest,
-                                   inventory=direct.digest((folder/'inventory.json').read_bytes())))
+    paths=['src','content','public','scripts','deploy/aliyun/legacy-phase4-baseline.json','package.json','yarn.lock',
+           'docs/astro-migration-baseline.json',
+           'astro.config.mjs','tsconfig.json','tools.md','program.md','index.md','[0-9][0-9][0-9][0-9]/*.md']
+    with tempfile.TemporaryDirectory(prefix='weekly-build-') as tmp:
+        src=Path(tmp).resolve()
+        with subprocess.Popen(['git','archive',require_version(commit),'--',*paths],cwd=ROOT,stdout=subprocess.PIPE) as proc:
+            subprocess.run(['tar','-xf','-','-C',src],stdin=proc.stdout,check=True)
+            require(proc.wait()==0,'git archive failed')
+        require((src/'yarn.lock').read_bytes()==(ROOT/'yarn.lock').read_bytes(),
+                '该提交需要匹配其锁文件的独立构建环境')
+        (src/'node_modules').symlink_to(ROOT/'node_modules',target_is_directory=True)
+        env={**os.environ,'WEEKLY_ARCHIVE_COMMIT':commit}
+        env.pop('WEEKLY_PREVIEW_DRAFT',None)
+        def build(*args):
+            subprocess.run(['node',*args],cwd=src,env=env,check=True)
+        build('scripts/build-weekly.mjs','--outDir',folder/'dist')
+        checked=subprocess.run(['node','scripts/check-issue.mjs',issue,'--built',folder/'dist','--json'],
+                               cwd=src,env=env,text=True,stdout=subprocess.PIPE)
+        result=json.loads(checked.stdout)
+        require(checked.returncode==0 and result.get('status')=='ready',result.get('reason','候选构建核稿失败'))
+        build('scripts/check-site.mjs',folder/'dist')
+        build('scripts/weekly-edge-candidate.mjs',folder/'dist',commit,issue,folder/'candidate',folder/'inventory.json')
+        build('scripts/check-site.mjs',folder/'dist',folder/'candidate')
+    archive_hash=m.rehearse(folder/'candidate',folder)
+    save(folder/'prepared.json',dict(issue=issue,commit=commit,archive=archive_hash,
+                                    inventory=direct.digest((folder/'inventory.json').read_bytes())))
+    return archive_hash
 
 
 def budget(old,new,zip_bytes,used):
-    previous_files = {n:(s,h) for n,s,h in old['aliyun']}
-    files = {n:(s,h) for n,s,h in new['aliyun']}
-    media = lambda inv: {n:h for n,_,h in inv['edge'] if n.startswith(('img/','media/'))}
-    require(media(old).items() <= media(new).items(),'已发布媒体被删改')
+    direct.check_rows(old['aliyun'],legacy=True)
+    direct.check_rows(new['aliyun'])
+    previous_files={n:(s,h) for n,s,h in old['aliyun']}
+    files={n:(s,h) for n,s,h in new['aliyun']}
+    media=lambda inv:{n:h for n,_,h in inv['edge'] if n.startswith(('img/','media/'))}
+    require(media(old).items()<=media(new).items(),'已发布媒体被删改')
     for n,value in previous_files.items():
-        if n.endswith('.html'):
-            require(n in files,'历史页面缺失 '+n)
-        if n.startswith('assets/') and n in files:
+        if n.endswith('.html'): require(n in files,'历史页面缺失 '+n)
+        if n.startswith(('assets/','_astro/','pagefind/','img/')) and n in files:
             require(files[n]==value,'静态资源同名异内容 '+n)
-    unpacked = sum(s for s,_ in files.values())
-    require(0 < zip_bytes <= 16*MIB and unpacked <= 32*MIB and len(files)<=1500
-            and all(0<s<=8*MIB for s,_ in files.values()),'超过接收器限制')
-    removed = [n for n in previous_files.keys()-files.keys() if n.startswith('assets/')]
-    delta = sum(s-previous_files.get(n,(0,''))[0] for n,(s,_) in files.items())
-    delta -= sum(previous_files[n][0] for n in removed)
-    peak = used + (zip_bytes+unpacked)/MIB
-    require(0 < used and peak+10 <= 200,'虚拟主机容量不足，需至少 10 MiB 余量')
-    return dict(estimated_peak_MiB=round(peak,2),estimated_delta_bytes=delta,
-                expected_removed=len(removed),files=len(files),zip_bytes=zip_bytes)
+    require(0<zip_bytes<=16*MIB,'ZIP 超出限制')
+    expanded=sum(s for s,_ in files.values())
+    backup=sum(s for s,_ in previous_files.values())
+    preserved=[n for n in files if n not in previous_files and n.startswith(('_astro/','pagefind/','img/'))]
+    # The private journal includes both inventories, the new marker and any pre-existing immutable paths.
+    metadata=len(direct.canonical([old['aliyun'],new['aliyun'],preserved]))+2*files.get('weekly-release.json',(0,''))[0]+512
+    delta=sum(s-previous_files.get(n,(0,''))[0] for n,(s,_) in files.items())
+    require(isinstance(used,(int,float)) and used>0,'请提供当前虚拟主机实际用量（MiB）')
+    peak=used+(zip_bytes+expanded+backup+metadata)/MIB
+    growth=sum(max(0,previous_files[n][0]-files[n][0]) for n in files.keys()&previous_files.keys())
+    rollback_peak=used+(backup+metadata+delta+growth+max(s for s,_ in previous_files.values()))/MIB
+    require(max(peak,rollback_peak)+10<=200,'虚拟主机容量不足，需至少 10 MiB 余量')
+    return dict(estimated_peak_MiB=round(peak,2),recovery_peak_MiB=round(rollback_peak,2),
+                backup_bytes=backup,backup_metadata_max_bytes=metadata,estimated_delta_bytes=delta,
+                expected_removed=0,files=len(files),zip_bytes=zip_bytes)
 
 
 def wait_edge(receipt, timeout=600):
@@ -191,21 +239,27 @@ def wait_edge(receipt, timeout=600):
 
 
 def old_links(inv):
-    paths = [(n,h) for n,_,h in inv['edge'] if n.startswith('img/')]
+    # Generated thumbnails have no legacy Aliyun URL. Edge verified both paths before publication.
+    paths = [(n,h) for n,_,h in inv['edge'] if n.startswith('img/') and not n.startswith('img/previews/')]
+    snapshot = read(ROOT/'docs/astro-migration-baseline.json')
+    originals = dict(paths)
+    aliases = [(alias.lstrip('/'), originals[asset.lstrip('/')], asset.lstrip('/'))
+               for alias,asset in snapshot['vuepressImagesByDigest'].items()]
+    checks = [(name,digest,name) for name,digest in paths] + aliases
     def batch(host, entries):
         c = http.client.HTTPSConnection(host,timeout=20)
         try:
-            for n,h in entries:
+            for n,h,destination in entries:
                 status,data,loc = retry(lambda: fetch(host,n,c))
                 require((status==200 and direct.digest(data)==h) or
-                        (status==302 and loc=='https://'+EDGE+'/media/'+h+'/'+n),host+'/'+n)
+                        (status in (301,302,308) and loc=='https://'+EDGE+'/media/'+h+'/'+destination),host+'/'+n)
         finally:
             c.close()
     with ThreadPoolExecutor(6) as pool:
-        jobs = [pool.submit(batch,h,paths[i::3]) for h in direct.HOSTS for i in range(3)]
+        jobs = [pool.submit(batch,h,checks[i::3]) for h in direct.HOSTS for i in range(3)]
         for job in jobs:
             job.result()
-    return len(paths)
+    return len(checks)
 
 
 def next_draft(issue,head):
@@ -215,10 +269,9 @@ def next_draft(issue,head):
         year,number = year+1,0
     name = f'{year}/phase-{number+1}.md'
     path = ROOT/name
-    footer = (ROOT/(issue+'.md')).read_text().split('## 加群交流\n',1)[1]
     path.parent.mkdir(exist_ok=True)
     with path.open('x') as out:
-        out.write(f'# 前端周刊：{year}-{number+1} 期\n\n## 技术实践\n\n## 行业周边\n\n## 加群交流\n'+footer)
+        out.write(f'# 开发者周刊：{year}-{number+1} 期\n')
     git('add','--',name)
     git('commit','-m','Start draft '+name,'--',name)
     git('push','origin','HEAD:refs/heads/dev')
@@ -226,24 +279,10 @@ def next_draft(issue,head):
     return name
 
 
-@contextmanager
-def workspace():
-    folder = Path(tempfile.mkdtemp(prefix='weekly-publish-')).resolve()
-    try:
-        yield folder
-    finally:
-        # Our own child processes have exited. Preserve a directory in use by another reader.
-        check = subprocess.run(['lsof','+D',folder],capture_output=True)
-        if check.returncode==1 and not check.stdout and not check.stderr:
-            shutil.rmtree(folder)
-        else:
-            print('临时目录占用情况需核实，保留',folder)
-
-
 def archive(folder, commit):
     target = LOCAL/commit
     target.mkdir(mode=0o700,exist_ok=True)
-    for name in ('inventory.json','prepared.json','release.zip','dist/weekly-edge.json','candidate/weekly-release.json'):
+    for name in ('inventory.json','prepared.json','release.zip','weekly-edge.json','candidate/weekly-release.json'):
         dst = target/Path(name).name
         src = folder/name
         if not dst.exists():
@@ -259,146 +298,182 @@ def verify_public(target,report):
     report['verified_per_host'] = report['files']
     require(live()[0]==direct.digest((target/'weekly-release.json').read_bytes()),'发布后回执不一致')
     report['old_links_per_host'] = old_links(read(target/'inventory.json'))
+    for host in direct.HOSTS:
+        status,_,_=retry(lambda:fetch(host,'weekly-missing-'+report['commit']+'.html'))
+        require(status==404,host+' 实际缺页状态异常')
     run('node',SMOKE,report['issue'],target/'weekly-release.json',str(report['count']))
     report['browser'] = 'ok'
 
 
+def today():
+    return datetime.now(m.BJT).date().isoformat()
+
+
+def progress(report,stage):
+    report['stage']=stage
+    record={key:report[key] for key in ('stage','issue','previous','commit','archive_sha256','backup','intent_id',
+                                        'verified_per_host','browser','draft') if key in report}
+    if path:=os.getenv('WEEKLY_PROGRESS'):
+        save(Path(path),record)
+    print('weekly',json.dumps(record,separators=(',',':')),flush=True)
+    summary=os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary,'a') as out:
+            # Only opaque hashes, route identifiers and stage names are public.
+            for key,value in record.items(): print(f'- {key} `{value}`',file=out)
+            print(file=out)
+
+
+def hydrate(folder):
+    candidate=folder/'candidate'
+    archive=folder/'release.zip'
+    require(0<archive.stat().st_size<=16*MIB,'ZIP 超出限制')
+    direct.archive_candidate(archive)
+    if candidate.exists(): return
+    candidate.mkdir(mode=0o700)
+    with ZipFile(archive) as z:
+        for name in z.namelist():
+            path=candidate/name
+            path.parent.mkdir(exist_ok=True,parents=True)
+            with path.open('xb') as out: out.write(z.read(name))
+
+
+def check_weekly_state(selection,refs,*,advanced=False):
+    require(os.environ.get('GITHUB_EVENT_NAME')=='schedule' and os.environ.get('GITHUB_REF')=='refs/heads/master'
+            and os.environ.get('GITHUB_RUN_ATTEMPT')=='1' and os.environ.get('WEEKLY_PUBLISH_ENABLED')=='true',
+            '仅允许已启用的周一定时首次执行')
+    require(m.monday(datetime.now(m.BJT)) and today()==selection['date'],'已跨过拟发刊周一')
+    require(selection['base']==os.environ.get('GITHUB_SHA'),'受信默认分支已变化')
+    expected=(selection['commit'],selection['commit']) if advanced else (selection['head'],selection['base'])
+    require(refs==expected,'远端分支发生变化，需核对上次发布记录')
+
+
 def execute(args,report):
-    head = git('rev-parse','HEAD')
-    guard(head)
-    replay = args.replay
-    actions = getattr(args, 'actions_dir', None)
-    if actions:
-        require(os.environ.get('GITHUB_EVENT_NAME') == 'schedule' and
-                os.environ.get('GITHUB_REF') == 'refs/heads/master' and
-                os.environ.get('GITHUB_RUN_ATTEMPT') == '1', '仅允许周一定时任务首次执行')
-    commit = replay or head
-    require(re.fullmatch('[0-9a-f]{40}',commit),'必须指定完整提交')
-    report.update(commit=commit,mode='replay' if replay else 'weekly',stage='preflight')
-    if not replay:
-        require(m.monday(datetime.now(m.BJT)),'不在北京时间周一')
-        issue = m.latest()
-        report.update(issue=issue,count=count_articles(issue))
-        if report['count']<7:
-            report.update(status='deferred')
-            return
-    dev,master = remote()
-    if actions:
-        require((dev,master) == (head,os.environ['GITHUB_SHA']), '构建后分支发生变化')
-    ancestors(dev,head)
-    ancestors(master,commit)
-    ancestors(commit,head)
-    old_hash,marker = live()
-    previous_path = previous(old_hash,marker,actions/'previous.json' if actions else None)
-    old = read(previous_path)
-    if replay:
-        issue = marker['issue']
-        require(master in (marker['commit'],commit) and commit!=marker['commit'],'演练必须基于当前线上版本并使用新提交')
-        require(git('rev-parse',commit+'^')==marker['commit'],'演练提交必须直接继承线上版本')
-        changes = git('diff','--name-only',marker['commit'],commit).splitlines()
-        require(changes and all(n.startswith('scripts/') or n in ('AGENTS.md','deploy/aliyun/direct.py')
-                                for n in changes),'演练不能修改周刊内容')
-        require(not git('diff',head,commit,'--',issue+'.md','scripts','deploy/aliyun','package.json','yarn.lock'),
-                '演练与 dev 工具或正文不同')
-        report.update(issue=issue,count=count_articles(issue))
-        require(report['count']>=7,'演练期不满足篇数要求')
+    actions=importlib.import_module('weekly-actions')
+    inputs=args.actions_dir.resolve()
+    selection=read(inputs/'selection.json')
+    commit=require_version(selection['commit'])
+    issue=selection['issue']
+    migration=bool(args.migrate)
+    require(re.fullmatch('[0-9]{4}/phase-[1-9][0-9]*',issue),'期号无效')
+    report.update(commit=commit,issue=issue,mode='migration' if migration else 'weekly')
+    progress(report,'preflight')
+    require(artifact_proof(inputs)==args.proof and re.fullmatch('[a-f0-9]{64}',args.proof or ''),'两次独立构建摘要不符')
+    refs=remote()
+    if migration:
+        require(selection['mode']=='migration' and args.migrate==commit and args.previous_marker==selection['previous'],
+                '批准的迁移提交或上期回执不符')
+        require(not os.environ.get('GITHUB_ACTIONS') and refs[1]==commit and git('rev-parse','HEAD')==commit
+                and m.clean(),'纯迁移须在批准提交与 master 一致的干净检出手动执行')
+        require(registry(commit)[-1]['key']==issue,'纯迁移不能改变期号')
     else:
+        require(selection['mode']=='weekly','此入口仅允许周一候选')
+        if os.getenv('GITHUB_ACTIONS')=='true' and not args.preflight:
+            intent_id=os.getenv('WEEKLY_INTENT_ID','')
+            require(intent_id.isdecimal(),'缺少持久化的投递意图')
+            intent=read(inputs.parent/'weekly-intent.json')
+            require(intent['proof']==args.proof and intent['commit']==commit and
+                    intent['run']==os.environ['GITHUB_RUN_ID'],'投递意图与本次运行不符')
+            report['intent_id']=intent_id
+        check_weekly_state(selection,refs)
+        head,base=refs
+        guard(head)
+        require(actions.check_inputs(base,head)==issue,'稿件不一致')
+        require(candidate_commit(head,issue,selection['date'])==commit,'独立计算的发布提交不一致')
+    count=selection['count']
+    require(type(count) is int and count>=0,'核稿计数无效')
+    old_hash,marker=live()
+    require(old_hash==selection['previous'],'双域回执已变化')
+    previous_path=previous(old_hash,marker,inputs/'previous.json')
+    if migration:
+        require(marker['issue']==issue and marker['commit']!=commit,'纯迁移须沿用上期期号')
+        check_migration(marker['commit'],commit,issue)
+    else:
+        require(marker['commit']==selection['base'] and registry(selection['base'])[-1]['key']==marker['issue'],
+                '受信分支与线上版本不一致，只读核对')
         m.check_order(marker['issue'],issue)
-        check_master(marker['commit'],master,head,bool(actions))
-        require(git('ls-files','--',issue+'.md')==issue+'.md','待发布正文未提交')
-    require(git('diff','--name-only',marker['commit'],commit,'--','.local-secrets','.weekly-local','docs/weekly-production.md')=='','私有材料不得发布')
-    report.update(previous=marker['commit'],url='https://frontend-weekly.com/'+issue+'.html')
-    require(shutil.disk_usage(tempfile.gettempdir()).free>300*MIB,'本地临时空间不足')
-    run('node',SMOKE,'--check')
-    if master!=commit:
-        git('push','--dry-run','--atomic','origin',head+':refs/heads/dev',commit+':refs/heads/master')
-    # Stage immutable files before publishing. A lost POST response is never retried.
-    with (nullcontext(actions) if actions else workspace()) as tmp:
-        folder = Path(tmp).resolve()/'out'
-        report['stage']='build'
-        if actions:
-            # Never execute a VitePress build with the production key available.
-            run('node','scripts/check-issue.mjs',issue,'--built',folder/'dist')
-        elif replay:
-            prepare_replay(folder,commit,issue)
-        else:
-            run(sys.executable,'-B','scripts/weekly-monday.py','prepare','--dir',folder)
-        digest = m.validate(folder,issue,commit)
-        inv = read(folder/'inventory.json')
-        if replay:
-            require(inv['edge']==old['edge'],'演练构建与线上页面或媒体存在差异')
-        used = args.used_mib if args.used_mib is not None else sum(s for _,s,_ in old['aliyun'])/MIB+32
-        report.update(budget(old,inv,(folder/'release.zip').stat().st_size,used))
-        report.update(archive_sha256=digest,capacity_source='panel' if args.used_mib is not None else 'inventory + 32 MiB reserve')
-        guard(head)
-        require(remote()==(dev,master),'构建期间远端变动')
-        if args.preflight:
-            report.update(status='preflight_ok')
-            return
-        target = archive(folder,commit)
-        require(not (target/'sending.json').exists(),'已有发包记录，只能先执行 --verify')
-        require(live()[0]==old_hash,'线上版本在准备期间发生变化')
-        if not replay:
-            require(m.monday(datetime.now(m.BJT)),'已跨过周一')
-        report['stage']='push'
-        if master!=commit:
-            print('快进推送已验收提交',commit,flush=True)
-            git('push','--atomic','origin',head+':refs/heads/dev',commit+':refs/heads/master')
-        require(remote()==(head,commit),'快进结果不符合预期')
-        report['stage']='edge'
-        receipt = read(target/'weekly-edge.json')
-        print('等待 Edge 部署回执',flush=True)
-        wait_edge(receipt)
-        start = time.monotonic()
-        run('node','scripts/verify-weekly-edge-candidate.mjs',folder/'candidate',folder/'inventory.json',previous_path)
-        report.update(edge_seconds=round(time.monotonic()-start,1),edge_paths=inv['media']*2)
-        require(m.validate(folder,issue,commit)==digest,'候选内容变化')
-        guard(head)
-        require(remote()==(head,commit),'签名前远端变化')
-        require(count_articles(issue)==report['count'],'正文发生变化')
-        run('node','scripts/check-issue.mjs',issue,'--built',folder/'dist')
-        require(replay or m.monday(datetime.now(m.BJT)),'已跨过周一')
-        report['stage']='send'
-        save(target/'sending.json',report)
-        result = direct.publish(folder/'release.zip',digest,False,previous_path)
-        save(target/'receipt.json',result)
-        report.update(removed=result['removed'],cleaned=result['cleaned'])
-        report['stage']='verify'
-        verify_public(target,report)
-        guard(head)
-        require(remote()==(head,commit),'发布完成，分支已变化，需核对草稿')
-        if not replay:
-            report['stage']='draft'
-            report['draft'] = next_draft(issue,head)
-        report.update(status='published',stage='done')
+    report.update(previous=old_hash,count=count)
+    folder=inputs/'out'
+    hydrate(folder)
+    digest=m.validate(folder,issue,commit)
+    inv=read(folder/'inventory.json')
+    report.update(budget(read(previous_path),inv,(folder/'release.zip').stat().st_size,args.used_mib))
+    report['archive_sha256']=digest
+    if args.preflight:
+        report.update(status='preflight_ok')
+        return
+    target=archive(folder,commit)
+    require(not (target/'sending.json').exists(),'已有发送意图，先做只读复核')
+    require(remote()==refs and live()[0]==old_hash,'分支或双域回执漂移')
+    if not migration:
+        check_weekly_state(selection,refs)
+        progress(report,'push_intent')
+        git('push','--atomic','origin',commit+':refs/heads/dev',commit+':refs/heads/master')
+        check_weekly_state(selection,remote(),advanced=True)
+    progress(report,'edge')
+    wait_edge(read(target/'weekly-edge.json'))
+    run('node','scripts/verify-weekly-edge-candidate.mjs',folder/'candidate',folder/'inventory.json',previous_path)
+    if migration:
+        require(remote()==refs,'迁移窗口内分支已变化')
+    else:
+        check_weekly_state(selection,remote(),advanced=True)
+        guard(selection['head'])
+    require(live()[0]==old_hash and m.validate(folder,issue,commit)==digest,'签发前候选或上期变化')
+    progress(report,'sending')
+    save(target/'sending.json',report)
+    result=direct.publish(folder/'release.zip',digest,False,previous_path)
+    save(target/'receipt.json',result)
+    report.update(backup=result['backup'],removed=result['removed'],cleaned=result['cleaned'])
+    progress(report,'verify')
+    verify_public(target,report)
+    if not migration:
+        require(remote()==(commit,commit),'已发刊，分支已变化，请只核对下期草稿')
+        git('merge','--ff-only',commit)
+        progress(report,'draft')
+        report['draft']=next_draft(issue,commit)
+    report['status']='published'
+    progress(report,'done')
+    if not migration and os.getenv('GITHUB_ACTIONS')=='true':
+        with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+            print('commit='+commit,file=out)
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    mode=parser.add_mutually_exclusive_group()
-    mode.add_argument('--replay',metavar='SHA',help='explicit, same-content production rehearsal')
-    mode.add_argument('--verify',metavar='SHA',help='read back an archived attempt, no writes to production')
-    mode.add_argument('--actions-dir',type=Path,help='validated inputs from the unsigned GitHub Actions build')
-    parser.add_argument('--preflight',action='store_true',help='stop before pushing or publishing')
-    parser.add_argument('--used-mib',type=float,help='fresh panel usage, otherwise conservative inventory estimate')
+    parser.add_argument('--actions-dir',type=Path,help='经独立核验的公开候选')
+    parser.add_argument('--proof',default=os.environ.get('WEEKLY_PROOF'),help='独立构建的候选摘要')
+    parser.add_argument('--migrate',metavar='REVIEWED_SHA',help='仅换站，保留上期期号与草稿')
+    parser.add_argument('--previous-marker',help='纯迁移窗口批准的上期回执 SHA-256')
+    parser.add_argument('--verify',metavar='COMMIT',help='只读核对本地归档的候选')
+    parser.add_argument('--preflight',action='store_true')
+    parser.add_argument('--used-mib',type=float,default=os.environ.get('WEEKLY_USED_MIB') or None)
     args=parser.parse_args()
     os.chdir(ROOT)
     LOCAL.mkdir(mode=0o700,exist_ok=True)
     with (LOCAL/'publish.lock').open('a') as lock:
-        try:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ValueError('已有发布任务运行，停止重复执行') from None
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         report=dict(status='stopped',started=datetime.now(m.BJT).isoformat())
         try:
             if args.verify:
-                require(re.fullmatch('[a-f0-9]{40}',args.verify),'必须指定完整提交')
-                target = LOCAL/args.verify
-                report.update(read(target/'sending.json'),stage='verify')
+                require(not args.migrate,'复核不能同时执行迁移')
+                target=LOCAL/require_version(args.verify)
+                if args.actions_dir:
+                    require(artifact_proof(args.actions_dir)==args.proof,'存档摘要不符')
+                    selection=read(args.actions_dir/'selection.json')
+                    require(selection['commit']==args.verify,'存档提交不符')
+                    out=args.actions_dir/'out'
+                    hydrate(out)
+                    digest=m.validate(out,selection['issue'],args.verify)
+                    target=archive(out,args.verify)
+                    report.update(commit=args.verify,issue=selection['issue'],files=len(read(out/'inventory.json')['aliyun']),
+                                  archive_sha256=digest,count=selection['count'])
+                else:
+                    report.update(read(target/'sending.json'))
                 require(direct.digest((target/'release.zip').read_bytes())==report['archive_sha256'],'归档损坏')
                 verify_public(target,report)
-                report.update(status='verified')
+                report.update(status='verified',stage='done')
             else:
+                require(args.actions_dir and args.proof,'请提供已独立核实的候选及其摘要')
                 execute(args,report)
         except Exception as exc:
             report['error']=str(exc)[:300]
@@ -414,5 +489,5 @@ def main():
 if __name__=='__main__':
     try:
         main()
-    except (ValueError, OSError, subprocess.CalledProcessError, http.client.HTTPException) as exc:
+    except (ValueError,OSError,subprocess.CalledProcessError,http.client.HTTPException) as exc:
         raise SystemExit(str(exc)) from None
