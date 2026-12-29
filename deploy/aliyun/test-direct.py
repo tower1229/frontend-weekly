@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 import warnings
+from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import direct
 
@@ -140,6 +141,24 @@ def capacity_checks():
 def run(php,archive,previous_archive):
     capacity_checks()
     font_checks()
+    # A pre-fix endpoint can report ready despite unsupported host functions.
+    for storage in (None, 'unavailable', 'unknown'):
+        stale={'protocol':direct.PROTOCOL,'zip':True,'ready':True,'storage':storage}
+        with patch.object(direct,'post',return_value=stale):
+            try:
+                direct.inspect(False)
+            except ValueError as exc:
+                assert '空间检查' in str(exc)
+            else:
+                raise AssertionError('accepted an unverified storage mode')
+    stale.update(storage='host-quota')
+    with patch.object(direct,'post',return_value=stale):
+        try:
+            direct.inspect(False)
+        except ValueError as exc:
+            assert '上传窗口' in str(exc)
+        else:
+            raise AssertionError('accepted an unknown upload state')
     if archive:
         with ZipFile(archive) as z:
             files={n:z.read(n) for n in z.namelist()}
@@ -187,7 +206,7 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         epoch=int(time.time())-100
         archive_hash='0'*64
 
-        def request(op,index=0,body=b'',bad=False):
+        def request(op,index=0,body=b'',bad=False,*,shared=True):
             fields=direct.headers(key,op,epoch,archive_hash,index,body)
             request_env={'HTTP_HOST':direct.HOSTS[0],'HTTP_X_FORWARDED_PROTO':'https',
                          'REQUEST_METHOD':'POST','SCRIPT_NAME':direct.ENDPOINT}
@@ -196,13 +215,15 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
                 request_env['HTTP_X_WEEKLY_PROOF']='bad'
             (work/'request.json').write_text(json.dumps(request_env))
             (work/'body').write_bytes(body)
-            return json.loads(subprocess.check_output([php,'request.php'],cwd=work))
+            # Mirror the actual shared host for the entire delivery and rollback.
+            flags=['-d','disable_functions=disk_free_space,chmod,chown'] if shared else []
+            return json.loads(subprocess.check_output([php,*flags,'request.php'],cwd=work))
 
         def envelope(previous):
             return direct.canonical({'marker':direct.digest(previous['weekly-release.json']),
                 'rows':rows({n:b for n,b in previous.items() if n!='weekly-release.json'})})
 
-        def attempt(data,prior):
+        def attempt(data,prior,*,existing=()):
             nonlocal epoch,archive_hash
             epoch+=1
             archive_hash=direct.digest(data)
@@ -210,7 +231,7 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
                 assert request('chunk',i,data[start:start+direct.BLOCK])=={'chunk':i}
             result=request('publish',body=prior)
             assert not (private/'v3-payload.zip').exists()
-            assert not list(private.glob('item-*'))
+            assert set(private.glob('item-*'))==set(existing)
             return result
 
         def verify(expected):
@@ -230,7 +251,17 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
 
         assert request('inspect',bad=True)=={'error':'proof'}
         info=request('inspect')
-        assert info['protocol']==direct.PROTOCOL and info['zip'] and info['ready'],info
+        assert info['protocol']==direct.PROTOCOL and info['zip'] and info['ready'] and info['storage']=='host-quota',info
+        assert info['uploadActive'] is False and info['stagingClean'] is True
+        native=request('inspect',shared=False)
+        assert native['ready'] and native['storage'] in ('filesystem','host-quota'),native
+        # Do not descend into links or ignore an unreadable account entry.
+        alias=work/'account-link'
+        alias.symlink_to(public,target_is_directory=True)
+        blocked=request('inspect')
+        assert not blocked['ready'] and blocked['storage']=='unavailable'
+        alias.unlink()
+        assert not private.exists(), 'inspect must be read-only'
         v2=public/'weekly-release-intake-v2.php'
         v2.write_text('fixture')
         assert not request('inspect')['ready']
@@ -239,6 +270,28 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         old_envelope=envelope(old)
         epoch+=1
         archive_hash=direct.digest(payload)
+        # Test the real limit with a tiny test quota, not a large allocated file.
+        quota='const HOST_QUOTA_BYTES = 200000000;'
+        assert receiver.count(quota)==1
+        script.write_text(receiver.replace(quota,'const HOST_QUOTA_BYTES = 10485760;'))
+        assert not request('inspect')['ready']
+        assert request('chunk',body=payload[:100])=={'error':'space'}
+        assert (private/'v3-payload.zip').stat().st_size==0
+        assert not (private/'v3-pending').exists()
+        verify(old)
+        script.write_text(receiver)
+        state=private/'v3-state'
+        original=state.read_bytes()
+        busy=request('inspect')
+        assert not busy['ready'] and busy['uploadActive'] is True and state.read_bytes()==original
+        state.write_bytes(direct.canonical([int(time.time())-901,archive_hash,False]))
+        expired=request('inspect')
+        assert expired['ready'] and expired['uploadActive'] is False
+        state.write_bytes(b'[]')
+        assert not request('inspect')['ready'] and state.read_bytes()==b'[]'
+        state.write_bytes(original)
+        state.chmod(0o600)
+        epoch+=1
         assert request('chunk',body=payload[:100])=={'chunk':0}
         assert request('chunk',body=payload[:100])=={'chunk':0}
         assert request('chunk',1,b'next')=={'error':'chunk_order'}
@@ -274,9 +327,20 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         assert attempt(payload,old_envelope)=={'error':'previous_bytes'}
         (public/dependency).write_bytes(old[dependency])
         verify(old)
+        occupied=private/'item-0'
+        occupied.write_bytes(b'preserve')
+        blocked=request('inspect')
+        assert not blocked['ready'] and not blocked['stagingClean']
+        assert attempt(payload,old_envelope,existing=[occupied])=={'error':'stage_exists'}
+        assert occupied.read_bytes()==b'preserve' and not (private/'v3-pending').exists()
+        occupied.unlink()
         first=attempt(payload,old_envelope)
         assert first.get('published') and first['cleaned'] and first['removed']==0,first
+        assert request('inspect')['ready']
         verify(files)
+        assert all((public/n).stat().st_mode&0o777==0o644 for n in files)
+        assert all(path.stat().st_mode&0o077==0 for path in private.rglob('*'))
+        print('shared host: quota guard, 0644 static files, private backups, no disk_free_space/chmod/chown')
         assert (public/dependency).read_bytes()==old[dependency]
         assert request('publish',body=old_envelope)=={'error':'stale'}
         updated=dict(files)
@@ -298,7 +362,7 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         interrupted.pop('weekly-release.json')
         interrupted[issue+'.html']+=b'\n'
         interrupted['weekly-release.json']=content_marker(interrupted,issue)
-        site_write="ensure_ok(realpath($parent)===$parent && chmod"
+        site_write="ensure_ok(realpath($parent)===$parent && rename"
         assert receiver.count(site_write)==1
         script.write_text(receiver.replace(site_write,"if ($name==='index.html') throw new RuntimeException('test_stop'); "+site_write))
         result=attempt(zip_bytes(interrupted),old_envelope)

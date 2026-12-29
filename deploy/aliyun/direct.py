@@ -316,6 +316,11 @@ def inspect(origin):
         post(host,origin,'inspect',epoch,'0'*64,invalid=True)
         result=post(host,origin,'inspect',epoch,'0'*64)
         require(result['protocol']==PROTOCOL and result['zip'] is True,'protocol')
+        require(result.get('storage') in ('filesystem','host-quota'),
+                '接收器未通过空间检查，请核对入口版本、主机余量及目录可读性')
+        if result.get('ready') is True:
+            require(result.get('stagingClean') is True and result.get('uploadActive') is False,
+                    '接收器未确认上传窗口及暂存目录状态')
         print(host,result,flush=True)
         results.append(result)
     require(results[0]==results[1],'different public roots')

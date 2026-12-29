@@ -42,9 +42,80 @@ function priority(string $name): int {
         default=>str_ends_with($name,'.html') ? 2 : 1
     };
 }
-function space_for(string $private, int $bytes): void {
-    $free=disk_free_space($private);
-    ensure_ok($free!==false && $free>=$bytes+10*BLOCK,'space');
+// The shared host counts all of htdocs, including non-public backups. Its PHP
+// runtime may disable disk_free_space. Only inspect metadata, never follow links.
+const HOST_QUOTA_BYTES = 200000000;
+const HOST_ENTRY_LIMIT = 91200;
+function check_host_quota(string $root, int $bytes, int $entries): void {
+    $remaining=HOST_QUOTA_BYTES-$bytes-4096*$entries;
+    $dirs=[$root];
+    clearstatcache();
+    while ($dirs) {
+        $dir=array_pop($dirs);
+        ensure_ok(realpath($dir)===$dir,'quota_directory');
+        $names=scandir($dir,SCANDIR_SORT_NONE);
+        ensure_ok(is_array($names),'quota_directory');
+        foreach ($names as $name) {
+            if ($name==='.' || $name==='..') continue;
+            $path=$dir.'/'.$name;
+            $stat=lstat($path);
+            $entries++;
+            ensure_ok($stat!==false && $entries<=HOST_ENTRY_LIMIT,'quota_entry');
+            $kind=$stat['mode']&0170000;
+            ensure_ok($kind===0040000 || $kind===0100000,'quota_entry');
+            if ($kind===0040000) $dirs[]=$path;
+            $remaining-=4096+max($stat['size'],0);
+            ensure_ok($remaining>=0,'space');
+        }
+    }
+    ensure_ok($remaining>=0 && $entries<=HOST_ENTRY_LIMIT,'space');
+}
+function space_for(string $private, int $bytes, int $entries=1): void {
+    $needed=$bytes+10*BLOCK;
+    if (!function_exists('disk_free_space')) {
+        check_host_quota(dirname($private),$needed,$entries);
+        return;
+    }
+    $free=disk_free_space(dirname($private));
+    ensure_ok($free!==false && $free>=$needed,'space');
+}
+function read_upload_state(string $state): array {
+    ensure_ok(!is_link($state),'state');
+    if (!file_exists($state)) return [0,'',true];
+    ensure_ok(is_file($state) && filesize($state)<=128,'state');
+    $old=json_decode(file_get_contents($state),true,8,JSON_THROW_ON_ERROR);
+    ensure_ok(is_array($old) && array_is_list($old) && count($old)===3 && is_int($old[0]) &&
+        is_string($old[1]) && preg_match('/^[a-f0-9]{64}$/D',$old[1]) && is_bool($old[2]),'state');
+    return $old;
+}
+function staging_clean(string $private): bool {
+    if (!file_exists($private)) return !is_link($private);
+    ensure_ok(realpath($private)===$private && is_dir($private),'private');
+    $names=scandir($private,SCANDIR_SORT_NONE);
+    ensure_ok(is_array($names),'private');
+    foreach ($names as $name) {
+        if (str_starts_with($name,'item-') || str_ends_with($name,'.building') || $name==='v3-state.tmp') return false;
+    }
+    return true;
+}
+
+// Files staged for publication are created exclusively inside the 0700 private
+// directory. Verify the final mode before any public rename, including on hosts
+// where PHP cannot chmod. Private journals and backups retain the 0077 mask.
+function stage_public_file(string $path, string $data, string $digest): void {
+    $mask=umask(0022);
+    try { $file=fopen($path,'xb'); } finally { umask($mask); }
+    ensure_ok($file!==false,'stage_exists');
+    try {
+        try {
+            ensure_ok(fwrite($file,$data)===strlen($data) && fflush($file),'stage');
+        } finally { fclose($file); }
+        ensure_ok((fileperms($path)&0777)===0644,'stage_mode');
+        ensure_ok(hash_file('sha256',$path)===$digest,'stage_digest');
+    } catch (Throwable $error) {
+        unlink($path);
+        throw $error;
+    }
 }
 function previous_release(string $root, string $body): array {
     $input=json_decode($body,true,8,JSON_THROW_ON_ERROR);
@@ -155,7 +226,7 @@ function backup_release(string $private, string $root, array $previous, array $c
     $id=hash('sha256',$from.$to.$epoch);
     $backup=$private.'/backup-'.$id;
     $building=$backup.'.building';
-    space_for($private,array_sum(array_column($previous,1)));
+    space_for($private,array_sum(array_column($previous,1))+2*BLOCK,count($previous)+4);
     ensure_ok(!file_exists($backup) && !is_link($building) && mkdir($building,0700),'backup_exists');
     $created=[];
     try {
@@ -207,7 +278,10 @@ function publish_zip(string $zip, string $private, string $root, string $body, s
             destination($root,$name);
             $rows[$name]=[$name,$size,null];
         }
-        space_for($private,$total+array_sum(array_column($previous,1)));
+        // Count each parent as new, even when several files share a directory.
+        $entries=count($rows)+count($previous)+4;
+        foreach ($rows as [$name]) $entries+=substr_count($name,'/');
+        space_for($private,$total+array_sum(array_column($previous,1))+2*BLOCK,$entries);
         for ($i=0;$i<$z->numFiles;$i++) {
             $stat=$z->statIndex($i); $name=$stat['name']; $size=$stat['size'];
             $data=$z->getFromIndex($i,$size+1);
@@ -215,9 +289,8 @@ function publish_zip(string $zip, string $private, string $root, string $body, s
                 sprintf('%u',crc32($data))===sprintf('%u',$stat['crc']),'decode');
             $h=hash('sha256',$data);
             $temp=$private.'/item-'.$i;
-            ensure_ok(!is_link($temp),'stage');
+            stage_public_file($temp,$data,$h);
             $stage[$name]=$temp;
-            ensure_ok(file_put_contents($temp,$data)===$size && hash_file('sha256',$temp)===$h,'stage');
             $rows[$name][2]=$h;
         }
         ksort($rows,SORT_STRING);
@@ -234,7 +307,7 @@ function publish_zip(string $zip, string $private, string $root, string $body, s
                 $mask=umask(0022);
                 try { ensure_ok(mkdir($parent,0755,true),'mkdir'); } finally { umask($mask); }
             }
-            ensure_ok(realpath($parent)===$parent && chmod($stage[$name],0644) && rename($stage[$name],$dest),'replace');
+            ensure_ok(realpath($parent)===$parent && rename($stage[$name],$dest),'replace');
         }
         ensure_ok(unlink($pending),'pending_cleanup');
         return [count($rows),$backup];
@@ -268,10 +341,26 @@ if (!is_string($body) || strlen($body)>BLOCK || !in_array($op,['inspect','chunk'
     openssl_verify(implode("\n",['weekly-direct-v3',$op,$id,$hash,$index,hash('sha256',$body)]),$sig,$pub,OPENSSL_ALGO_SHA256)!==1)
     reply(403,['error'=>'proof']);
 $private=dirname($root).'/.weekly-direct';
+$state=$private.'/v3-state';
 $ready=static fn()=>!file_exists($root.'/weekly-release-intake-v2.php') && !is_link($root.'/weekly-release-intake-v2.php')
-    && !file_exists($private.'/v3-pending');
-if ($op==='inspect') reply(200,['protocol'=>'weekly-direct-v3','zip'=>class_exists('ZipArchive'),'ready'=>$ready(),
-    'current'=>is_file($root.'/weekly-release.json')?hash_file('sha256',$root.'/weekly-release.json'):null]);
+    && !file_exists($private.'/v3-pending') && !is_link($private.'/v3-pending');
+if ($op==='inspect') {
+    $storage=function_exists('disk_free_space')?'filesystem':'host-quota';
+    try { space_for($private,BLOCK); } catch (Throwable $e) { $storage='unavailable'; }
+    $clean=false;
+    $active=null;
+    try {
+        $clean=staging_clean($private);
+        if ($clean) {
+            $old=read_upload_state($state);
+            $active=!$old[2] && $old[0]>=time()-900;
+        }
+    } catch (Throwable $e) { $clean=false; }
+    reply(200,['protocol'=>'weekly-direct-v3','zip'=>class_exists('ZipArchive'),'storage'=>$storage,
+        'uploadActive'=>$active,'stagingClean'=>$clean,
+        'ready'=>$ready() && $storage!=='unavailable' && $clean && $active===false,
+        'current'=>is_file($root.'/weekly-release.json')?hash_file('sha256',$root.'/weekly-release.json'):null]);
+}
 umask(0077);
 try {
     ensure_ok((is_dir($private)||mkdir($private,0700)) && realpath($private)===$private &&
@@ -279,9 +368,8 @@ try {
     $lock=fopen($private.'/lock','c');
     ensure_ok($lock && flock($lock,LOCK_EX|LOCK_NB),'busy');
     ensure_ok($ready(),'writer_unavailable');
-    $state=$private.'/v3-state';
     $zip=$private.'/v3-payload.zip';
-    $old=is_file($state)?json_decode(file_get_contents($state),true,8,JSON_THROW_ON_ERROR):[0,'',false];
+    $old=read_upload_state($state);
     $save=static function(bool $done) use ($state,$id,$hash): void {
         $raw=json_encode([(int)$id,$hash,$done]);
         ensure_ok(file_put_contents($state.'.tmp',$raw)===strlen($raw) && rename($state.'.tmp',$state),'state');
