@@ -13,12 +13,14 @@ assert(directory && process.argv.length <= 4, '用法：test-weekly-reader.mjs <
 const published = readEditions()
 const latest = '/' + published.at(-1).key + '.html'
 const years = publishedYears(published)
+const submissionUrl = 'https://github.com/tower1229/frontend-weekly/issues/new?template=submission.yml'
 const navigation = [
   ['历史归档', '/archive.html'],
   ['英文文档阅读套装', '/tools.html'],
   ['0元建站方案', '/program.html'],
   ['前端博客', 'https://refined-x.com/'],
   ['在线绘制架构图', 'https://www.processon.com/i/5a570b3be4b05a8ff2f93201'],
+  ['投稿', submissionUrl],
 ]
 
 async function screenshot(page, name, fullPage = false) {
@@ -37,7 +39,14 @@ async function checkLayout(page) {
   const publicPages = ['/', latest, '/archive.html', '/tools.html', '/program.html']
   for (const width of [1440, 820, 768, 390, 375, 195]) {
     await page.setViewportSize({ width, height: 850 })
-    for (const path of publicPages) await visibleLayout(page, path)
+    for (const path of publicPages) {
+      await visibleLayout(page, path)
+      for (const landmark of ['navigation', 'contentinfo']) {
+        const link = page.getByRole(landmark).getByRole('link', { name: '投稿', exact: true })
+        assert(await link.isVisible(), `${width}px ${path}：${landmark} 投稿入口不可见`)
+        assert.equal(await link.getAttribute('href'), submissionUrl)
+      }
+    }
     await page.goto('/')
     const nav = page.getByRole('navigation', { name: '主导航' })
     for (const [name, href] of navigation) {

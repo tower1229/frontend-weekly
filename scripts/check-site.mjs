@@ -228,13 +228,23 @@ function publicArticles($, path) {
 
 const rssExpectations = new Map()
 const fonts = fontAudit(files)
+const submissionUrl = 'https://github.com/tower1229/frontend-weekly/issues/new?template=submission.yml'
 const normalizedText = node => node.text().trim().replace(/\s+/g, ' ')
 let legacyLinks = 0
 let compatible = 0
 let indexed = 0
 for (const path of expectedPages) {
   const $ = load(get(path))
-  if (!aliases.includes(path)) await fonts.checkPage(path, $)
+  if (!aliases.includes(path)) {
+    await fonts.checkPage(path, $)
+    for (const container of ['.site-nav', '.site-footer']) {
+      const link = $(`${container} a[href="${submissionUrl}"]`)
+      assert.equal(link.length, 1, `${path} ${container} submission link`)
+      assert.equal(link.text().trim(), '投稿')
+      assert.equal(link.attr('target'), '_blank')
+      assert.equal(link.attr('rel'), 'noopener noreferrer')
+    }
+  }
   const ids = $('[id]').map((_, el) => $(el).attr('id')).get()
   assert.equal(ids.length, new Set(ids).size, 'Duplicate IDs ' + path)
   allIds.set(path, new Set(ids))

@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
-import MarkdownIt from "markdown-it";
-import { requireThat, dateTime, readFrontmatter, verifyCover, webUrl } from "./issue-input.mjs";
+import {
+  articleIdentity, isFooterHeading, issueMarkdown as markdown,
+  requireThat, dateTime, readFrontmatter, verifyCover, webUrl,
+} from "./issue-input.mjs";
 
-const markdown = new MarkdownIt({ html: false });
 const escape = markdown.utils.escapeHtml;
 const issuePattern = /^\d{4}\/phase-[1-9]\d*$/;
-const footerNames = new Set(["加群交流", "前端周刊", "开发者周刊"]);
 
 /** @typedef {{ src: string, alt: string, href: string, credit: string }} Cover */
 /**
@@ -141,13 +141,7 @@ function recommendation(item, line, key) {
   requireThat(title && url, `第 ${line} 行推荐需填写标题和 HTTP(S) 原文链接`);
 
   const source = url.hostname.replace(/^www\./, "");
-  url.hash = "";
-  url.pathname = url.pathname.replace(/\/$/, "") || "/";
-  for (const name of [...url.searchParams.keys()]) {
-    if (/^utm_/i.test(name)) url.searchParams.delete(name);
-  }
-  url.searchParams.sort();
-  const identity = url.href;
+  const identity = articleIdentity(href);
 
   return {
     entry: { title, content, href, identity, source, id: `entry-${hash(`${key}\n${identity}`, 16)}`, line, comments: [] },
@@ -179,6 +173,7 @@ function parseSections(blocks, key, offset) {
         requireThat(characterCount(visibleWords(intro)),
           `第 ${pending.line} 行「${pending.title}」的导读没有可读文字`);
         pending.intro = intro;
+        pending.introLine = lineOf(block[0]) - 1;
         pending = undefined;
         return;
       }
@@ -224,7 +219,7 @@ function parseSections(blocks, key, offset) {
     }
   }
   finishEntry();
-  return { sections: sections.filter(section => section.items.length), count: links.size };
+  return { sections, count: links.size };
 }
 
 function renderTokens(tokens, env) {
@@ -326,6 +321,58 @@ function renderSections(sections, count, env) {
   return { html: rendered.join(""), headlines: titles, text: body.join(" ") };
 }
 
+function parseIssue(source) {
+  const { body, metadata, offset } = readFrontmatter(source);
+  const env = {};
+  const blocks = splitBlocks(markdown.parse(body, env));
+  const titleBlock = blocks.shift();
+  const title = inlineText(childrenOf(titleBlock)).trim();
+  requireThat(titleBlock?.[0].type === "heading_open" && titleBlock[0].tag === "h1" && title,
+    "稿件第一块须为非空一级标题");
+
+  const footer = blocks.findIndex(block => block[0].type === "heading_open" && block[0].tag === "h2" &&
+    isFooterHeading(inlineText(childrenOf(block)).trim()));
+  let footerLine;
+  if (footer !== -1) {
+    footerLine = blocks[footer][0].map[0] + offset;
+    blocks.length = footer;
+  }
+  return { title, metadata, env, blocks, offset, footerLine };
+}
+
+function detachCover(blocks) {
+  requireThat(!blocks.some(block => block.some(token => token.type === "heading_open" && token.tag === "h1")),
+    "稿件只能包含一个一级标题");
+  return coverAtStart(blocks);
+}
+
+// Source locations are zero-based Markdown lines. Empty headings also have
+// an insertion point, though they are omitted from publication.
+export function issueEditLayout(source) {
+  const { blocks, offset, footerLine } = parseIssue(source);
+  detachCover(blocks);
+  const { sections } = parseSections(blocks, "", offset);
+  return {
+    footerLine,
+    sections: sections.map(({ name, items }, index) => ({
+      name,
+      endLine: sections[index + 1] ? sections[index + 1].heading[0].map[0] + offset : footerLine,
+      entries: items.flatMap(({ entry }) => entry ? [{
+        identity: entry.identity,
+        title: entry.title,
+        intro: entry.intro.filter(token => token.type === "inline").map(token => inlineText(token.children)).join("\n"),
+        introLine: entry.introLine,
+        comments: entry.comments.map(block => block.find(token => token.type === "inline").content),
+        commentResources: entry.comments.flatMap(block => childrenOf(block).flatMap(token => {
+          if (token.type === "link_open") return [token.attrGet("href")];
+          if (token.type === "image") return [token.attrGet("src")];
+          return [];
+        })),
+      }] : []),
+    })),
+  };
+}
+
 /**
  * @param {string} source
  * @param {{ key: string, root: string, date: string }} options
@@ -340,29 +387,16 @@ export async function readSubmission(source, options) {
     requireThat(issuePattern.test(key), "无效期号，使用 YYYY/phase-N");
     requireThat(typeof root === "string" && isAbsolute(root), "稿件根目录须为绝对路径");
     const releaseTime = dateTime(date, "拟发刊日");
-    const { body, metadata, offset } = readFrontmatter(source);
-    const env = {};
-    const blocks = splitBlocks(markdown.parse(body, env));
-
-    const titleBlock = blocks.shift();
-    const title = inlineText(childrenOf(titleBlock)).trim();
-    requireThat(titleBlock?.[0].type === "heading_open" && titleBlock[0].tag === "h1" && title,
-      "稿件第一块须为非空一级标题");
+    const { title, metadata, env, blocks, offset } = parseIssue(source);
     result.title = title;
-
-    const footer = blocks.findIndex(block => block[0].type === "heading_open" && block[0].tag === "h2" &&
-      footerNames.has(inlineText(childrenOf(block)).trim()));
-    if (footer !== -1) blocks.length = footer;
-    requireThat(!blocks.some(block => block.some(token => token.type === "heading_open" && token.tag === "h1")),
-      "稿件只能包含一个一级标题");
-
-    const cover = coverAtStart(blocks);
+    const cover = detachCover(blocks);
     const { sections, count } = parseSections(blocks, key, offset);
-    const { html, headlines, text } = renderSections(sections, count, env);
+    const nonempty = sections.filter(section => section.items.length);
+    const { html, headlines, text } = renderSections(nonempty, count, env);
     result.count = count;
     result.characters = characterCount(text);
     result.html = html;
-    result.topics = [...new Set([...(metadata.tags ?? []), ...sections.map(section => section.name).filter(Boolean)])];
+    result.topics = [...new Set([...(metadata.tags ?? []), ...nonempty.map(section => section.name).filter(Boolean)])];
     result.headlines = headlines;
     result.summary = metadata.summary ?? [...text.replace(/\s+/g, " ").trim()].slice(0, 150).join("");
     if (metadata.headline) result.headline = metadata.headline;

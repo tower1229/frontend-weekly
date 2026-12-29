@@ -1,12 +1,19 @@
 // Parse editorial metadata and validate the local Bing cover without any network requests.
 import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import MarkdownIt from "markdown-it";
 import sharp from "sharp";
 import { parseDocument } from "yaml";
 
 const coverPattern = /^\/img\/bing\/(\d{8})\.(jpe?g|png|webp)$/i;
 const bingHosts = new Set(["bing.com", "www.bing.com", "cn.bing.com"]);
+const footerNames = new Set(["加群交流", "前端周刊", "开发者周刊"]);
 const dayMs = 86_400_000;
+export const issueMarkdown = new MarkdownIt({ html: false });
+
+export function isFooterHeading(name) {
+  return footerNames.has(name);
+}
 
 export function requireThat(condition, message) {
   if (!condition) throw new Error(message);
@@ -58,6 +65,18 @@ export function webUrl(href) {
   if (typeof href !== "string" || !/^https?:\/\//i.test(href)) return;
   const url = URL.parse(href);
   if (url && !url.username && !url.password) return url;
+}
+
+export function articleIdentity(href) {
+  const url = typeof href === "string" && webUrl(issueMarkdown.normalizeLink(href));
+  requireThat(url, "原文必须是无凭据的 HTTP(S) 链接");
+  url.hash = "";
+  url.pathname = url.pathname.replace(/\/$/, "") || "/";
+  for (const name of [...url.searchParams.keys()]) {
+    if (/^utm_/i.test(name)) url.searchParams.delete(name);
+  }
+  url.searchParams.sort();
+  return url.href;
 }
 
 function checkBingPage(href, imageDate, imageTime) {

@@ -1,0 +1,26 @@
+name: 开发者周刊投稿
+description: 推荐一篇文章、一个工具或一个项目。
+title: 开发者周刊投稿
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎推荐文章、工具或项目。每条投稿只提交一个原文链接。
+
+        投稿会作为公开的 GitHub Issue 发布，请只填写可公开的信息。编辑会阅读投稿，提交后不保证入选。
+
+  - type: input
+    id: url
+    attributes:
+      label: 原文链接
+      placeholder: https://example.com/article
+    validations:
+      required: true
+
+  - type: textarea
+    id: reason
+    attributes:
+      label: 推荐理由
+      description: 可以简单说说为什么值得推荐。自荐时也可以说明你与推荐内容的关系。
+    validations:
+      required: false

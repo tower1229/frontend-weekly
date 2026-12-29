@@ -42,6 +42,8 @@ python3 -B scripts/weekly-publish.py --actions-dir "$A" --proof "$PROOF" --migra
 
 双域通过后，按原分支规则把 `M` 合回当时的 `dev`。本次演练唯一冲突是已淘汰的 `.vitepress/config.mts`，确认它只有旧侧栏变动再保留删除。合并前后比对草稿和媒体的 Git 对象，核对 `M..dev` 只多允许的下一期稿件与对应封面。出现额外差异、并发供稿或新期号时先复查，不能用演练结果覆盖新稿。预检周一流程通过后再单独授权启用调度。
 
+同步[私聊选稿流程](weekly-inbox.md)时，先确认默认分支包含 [GitHub 投稿表单](../.github/ISSUE_TEMPLATE/submission.yml)。从首页和期刊页打开「投稿」，核对只有原文链接必填，验证时不提交公开 Issue。再用已同步的 `dev` 只读列稿，核对真实 Issue 号、原文和当期。各私聊入口分别验证授权与清单定位后接入。回退到旧版时同步暂停新版入稿，保留待办和在编稿。
+
 ## 四、常规发刊和故障处置
 
 [周一工作流](../.github/workflows/weekly-publish.yml) 按当前稿件提交 `H` 生成只追加一条登记的 `C`，无签名准备和独立重建通过才交给签发作业。先留存 `weekly-input` 与 `weekly-intent`，再尝试原子快进、Edge 校验、单次签发、两域读回。只在两域通过后向 `dev` 放入下一期空稿。`weekly-progress` 留最近阶段，可能因运行器停止而缺失。三种制品配置保留 35 天，实际保留期需在仓库核实，有保留需要时提前转存至既有受控归档。镜像通过[复用工作流](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)显式调用，避免依赖令牌推送产生的[后续触发](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)。
