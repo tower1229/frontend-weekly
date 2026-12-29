@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { baseline, inventory, sha, split, tree, versionOf } from './weekly-edge.mjs'
 import { canonicalPaths, publishedYears, readEditions } from './editions.mjs'
 import { fontLicense, withReaderFonts } from './reader-fonts.mjs'
+import { sealRelease } from './weekly-site-release.mjs'
 import { buildSearchIndex } from './search-index.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -60,7 +61,10 @@ for (const page of pages) {
   const indexed = html.replace(marker, 'data-pagefind-src="/pagefind/' + version + '/pagefind.js"')
   writeFileSync(path, await withReaderFonts(indexed, writeFont))
 }
-const {source, edge, summary} = split(dist, commit, 'https://static.frontend-weekly.com')
+const site = split(dist, commit, 'https://static.frontend-weekly.com')
+const {source, edge, summary} = site
+sealRelease(site, editions.at(-1).key)
+writeFileSync(join(dist, 'weekly-release.json'), site.aliyun.get('weekly-release.json'), {flag: 'wx'})
 const expected = [...pages, ...publishedYears(editions).map(year => year + '/index.html')].sort()
 assert.deepEqual([...source.keys()].filter(n => n.endsWith('.html')).sort(), expected, 'Unexpected routes')
 for (const [path,,hash] of baseline.entries) {

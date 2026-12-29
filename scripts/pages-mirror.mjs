@@ -90,7 +90,7 @@ export function buildPagesMirror(source, target) {
       const from = join(input, name)
       const to = join(output, name)
       assert(dirent.isDirectory() || dirent.isFile(), 'Unsupported Pages entry ' + name)
-      if (name === 'weekly-edge.json') continue
+      if (name === 'weekly-edge.json' || name === 'weekly-release.json' || name === 'assets') continue
       if (dirent.isDirectory()) {
         mkdirSync(to)
         copy(name)

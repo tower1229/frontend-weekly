@@ -1,5 +1,5 @@
 ---
-import { coverThumbnail } from '../lib/media';
+import { coverSources, coverThumbnail } from '../lib/media';
 import type { Issue } from '../lib/types';
 
 interface Props {
@@ -13,7 +13,9 @@ const issueNumber = issue.number ? `${issue.year} · 第 ${String(issue.number).
 <article class="issue-card">
   <a class="photo-link" href={issue.url}>
     {issue.cover && (
-      <img src={coverThumbnail(issue.cover.src)} alt={issue.cover.alt} width={issue.cover.width} height={issue.cover.height} loading="lazy" decoding="async" />
+      <img src={coverThumbnail(issue.cover.src)} srcset={coverSources(issue.cover, true)}
+        sizes="(max-width: 550px) calc(100vw - 40px), (max-width: 900px) calc(50vw - 31px), min(33vw - 36px, 380px)"
+        alt={issue.cover.alt} width={issue.cover.width} height={issue.cover.height} loading="lazy" decoding="async" />
     )}
     <div class="issue-card-number">{issueNumber}</div>
     <h3>{issue.headline}</h3>

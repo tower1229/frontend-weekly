@@ -1,6 +1,6 @@
 ---
 import Icon from './Icon.astro';
-import { coverThumbnail } from '../lib/media';
+import { coverSources, coverThumbnail } from '../lib/media';
 import type { Issue } from '../lib/types';
 import '../styles/archive.css';
 
@@ -53,7 +53,7 @@ const topics = themes.map(({ name }) => name).filter((name) => available.has(nam
               {issue.cover && (
                 <img
                   src={coverThumbnail(issue.cover.src, 320)}
-                  srcset={`${coverThumbnail(issue.cover.src, 320)} 320w, ${coverThumbnail(issue.cover.src, 640)} 640w`}
+                  srcset={coverSources(issue.cover, true)}
                   sizes="(max-width: 300px) calc(100vw - 30px), (max-width: 760px) 94px, 146px"
                   alt={issue.cover.alt} width={issue.cover.width} height={issue.cover.height}
                   loading="lazy" decoding="async"

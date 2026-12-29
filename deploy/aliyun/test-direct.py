@@ -1,6 +1,7 @@
 """Exercise the rendered receiver with private test keys and a disposable filesystem. No network."""
 import argparse
 import io
+import os
 import json
 from pathlib import Path
 import subprocess
@@ -8,137 +9,13 @@ import tempfile
 import time
 import warnings
 from unittest.mock import patch
-from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+from zipfile import ZipFile, ZipInfo
 import direct
+from test_payload import (capacity_checks, content_marker, fixture, font_checks,
+                          marker, rows, with_inline_fonts, zip_bytes)
 
 
-def rows(files):
-    return [[n,len(b),direct.digest(b)] for n,b in sorted(files.items())]
-
-
-def marker(files):
-    return {'candidateBeforeManifestSha256':direct.digest(direct.canonical(rows(files)))}
-
-
-def zip_bytes(files):
-    output=io.BytesIO()
-    with ZipFile(output,'w',compression=ZIP_DEFLATED) as z:
-        for name,data in files.items():
-            z.writestr(name,data)
-    return output.getvalue()
-
-
-def content_marker(files,issue):
-    cover=next(n for n in files if n.startswith('img/bing/'))
-    edge={'origin':'https://static.frontend-weekly.com','build':'c'*64,'inventorySha256':'a'*64,
-          'image':'https://static.frontend-weekly.com/media/'+direct.digest(files[cover])+'/'+cover,**marker(files)}
-    return direct.canonical({'issue':issue,'commit':'b'*40,'edge':edge,
-                             'files':{n:direct.digest(files[n]) for n in ['index.html',issue+'.html',cover]}})
-
-
-def fixture():
-    history=json.loads((direct.BASE/'legacy-phase4-baseline.json').read_bytes())
-    html=b'<html><body>history</body></html>'
-    files={n:html for n,_,_ in history['entries'] if n.endswith('.html')}
-    for name in list(files):
-        if '/' in name:
-            files[name.split('/')[0]+'/index.html']=html
-    issue='2026/phase-6'
-    files.update({'index.html':f'<html><a href="/{issue}.html">Latest</a></html>'.encode(),
-                  issue+'.html':html,'archive.html':html,'rss.xml':b'<rss/>','sitemap.xml':b'<urlset/>',
-                  'favicon.svg':b'<svg/>','robots.txt':b'User-agent: *','llms.txt':b'# Weekly',
-                  'img/bing/20261228.jpg':b'non-production-cover'})
-    index={'pagefind-entry.json':direct.canonical({'version':'1.6.0','languages':{
-               'zh-cn':{'hash':'zh-cn_abcd1234','wasm':None,'page_count':1}}}),
-           'pagefind.js':b'/* loader */','pagefind.zh-cn_abcd1234.pf_meta':b'metadata',
-           'wasm.unknown.pagefind':b'test-wasm','fragment/zh-cn_abcd1234.pf_fragment':b'fragment',
-           'index/zh-cn_abcd1234.pf_index':b'index'}
-    prefix='pagefind/'+direct.digest(direct.canonical(rows(index)))[:16]+'/'
-    files.update({prefix+n:b for n,b in index.items()})
-    files['weekly-release.json']=content_marker(files,issue)
-    return files
-
-
-def with_inline_fonts(files, error=None):
-    candidate=dict(files)
-    issue=json.loads(candidate.pop('weekly-release.json'))['issue']
-    styles=[]
-    for number in (1,2):
-        # Transport fixture: a WOFF2 header with a distinct opaque payload for each URL.
-        data=b'wOF2\x00\x01\x00\x00'+(49).to_bytes(4,'big')+b'\x00\x01'+bytes(34)+bytes([number])
-        if number==2 and error=='font_header':
-            data=b'html'+data[4:]
-        name='_astro/serif.'+direct.digest(data)[:16]+'.woff2'
-        styles.append(f'@font-face{{font-family:Subset{number};src:url("/{name}") format("woff2")}}')
-        candidate[name]=data
-        if number==2 and error=='reference':
-            del candidate[name]
-        if number==2 and error=='font_digest':
-            candidate[name]=data[:-1]+b'x'
-    page=issue+'.html'
-    style=('<style>'+''.join(styles)+'</style>').encode()
-    html=candidate[page]
-    if b'</head>' in html:
-        candidate[page]=html.replace(b'</head>',style+b'</head>',1)
-    else:
-        candidate[page]=html.replace(b'<html>',b'<html><head>'+style+b'</head>',1)
-    if error=='font_license':
-        candidate.pop('noto-serif-sc-license.txt',None)
-    else:
-        candidate.setdefault('noto-serif-sc-license.txt',b'fixture license')
-    candidate['weekly-release.json']=content_marker(candidate,issue)
-    return candidate
-
-
-def font_checks():
-    base=fixture()
-    direct.archive_candidate(io.BytesIO(zip_bytes(base)))  # Previous v3, without the font or its license.
-    for error,message in [(None,None),('reference','page dependencies'),('font_digest','font digest'),
-                          ('font_header','font header'),('font_license','font license')]:
-        candidate=with_inline_fonts(base,error)
-        try:
-            direct.archive_candidate(io.BytesIO(zip_bytes(candidate)))
-        except ValueError as exc:
-            assert message and message in str(exc),(error,exc)
-        else:
-            assert message is None,error
-    name='_astro/serif.123456789abcdef0.woff2'
-    direct.verify_type(name,'font/woff2')
-    for mime in ('text/html','application/octet-stream',None):
-        try:
-            direct.verify_type(name,mime)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError('invalid WOFF2 MIME accepted: '+str(mime))
-    print('inline WOFF2: multiple references, missing file, incorrect digest/header/MIME, conditional license OK')
-
-
-def capacity_checks():
-    def accepted(entries):
-        try:
-            direct.check_rows(entries)
-            return True
-        except ValueError:
-            return False
-    def asset(i,size):
-        return [f'_astro/site.{i:04}.js',size,'a'*64]
-    maximum=direct.BLOCK*8
-    assert accepted([asset(i,maximum) for i in range(4)])
-    assert not accepted([asset(i,maximum) for i in range(4)]+[asset(4,1)])
-    assert not accepted([asset(0,maximum+1)])
-    assert accepted([asset(i,1) for i in range(1500)])
-    assert not accepted([asset(i,1) for i in range(1501)])
-    for length,wanted in [(240,True),(241,False)]:
-        name='_astro/'+('a'*(length-len('_astro/.v.js')))+'.v.js'
-        assert accepted([[name,1,'a'*64]])==wanted
-    for invalid in ['private.txt','_astro/app.php.a.js','2027/draft.html','pagefind/unversioned/pagefind.js']:
-        assert not accepted([[invalid,1,'a'*64]])
-    assert not accepted([])
-    print('capacity: 1500 files, 32 MiB expanded, 8 MiB per file, 240-byte names and over-limit cases')
-
-
-def run(php,archive,previous_archive):
+def run(php,archive,previous_archive,previous_inventory=None):
     capacity_checks()
     font_checks()
     # A pre-fix endpoint can report ready despite unsupported host functions.
@@ -193,22 +70,26 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
                 old[name]=b'<html>Previous issue</html>'
         old['weekly-release.json']=direct.canonical({'edge':marker(old)})
         if previous_archive:
-            expected=json.loads((direct.BASE.parents[1]/'content/v2-inventory.json').read_bytes())['aliyun']
+            inventory=previous_inventory or direct.BASE.parents[1]/'content/v2-inventory.json'
+            expected=json.loads(inventory.read_bytes())['aliyun']
             direct.check_rows(expected,legacy=True)
             with ZipFile(previous_archive) as z:
                 assert sorted(z.namelist())==[r[0] for r in expected]
                 old={n:z.read(n) for n in z.namelist()}
-            assert rows(old)==expected,'v2 archive differs from pinned public inventory'
-        dependency=next(n for n in old if n.startswith('assets/') and n not in files)
+            assert rows(old)==expected,'previous archive differs from pinned public inventory'
+        assets=[n for n in old if n.startswith(('assets/','_astro/','pagefind/'))]
+        dependency=next((n for n in assets if n not in files),None)
+        if dependency is None:
+            dependency=next(n for n in assets if files.get(n)==old[n])
         for name,b in {**old,'.htaccess':b'preserve','custom.txt':b'preserve'}.items():
             (public/name).parent.mkdir(parents=True,exist_ok=True)
             (public/name).write_bytes(b)
         epoch=int(time.time())-100
         archive_hash='0'*64
 
-        def request(op,index=0,body=b'',bad=False,*,shared=True):
-            fields=direct.headers(key,op,epoch,archive_hash,index,body)
-            request_env={'HTTP_HOST':direct.HOSTS[0],'HTTP_X_FORWARDED_PROTO':'https',
+        def request(op,index=0,body=b'',bad=False,*,shared=True,host=None,request_id=None,request_hash=None):
+            fields=direct.headers(key,op,request_id or epoch,request_hash or archive_hash,index,body)
+            request_env={'HTTP_HOST':host or direct.HOSTS[0],'HTTP_X_FORWARDED_PROTO':'https',
                          'REQUEST_METHOD':'POST','SCRIPT_NAME':direct.ENDPOINT}
             request_env.update({'HTTP_'+n.upper().replace('-','_'):v for n,v in fields.items()})
             if bad:
@@ -219,10 +100,24 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
             flags=['-d','disable_functions=disk_free_space,chmod,chown'] if shared else []
             return json.loads(subprocess.check_output([php,*flags,'request.php'],cwd=work))
 
+        def local_post(host,origin,op,request_id,request_hash,index=0,data=b'',invalid=False):
+            result=request(op,index,data,invalid,host=host,request_id=request_id,request_hash=request_hash)
+            assert result=={'error':'proof'} if invalid else 'error' not in result,result
+            return result
+
         def envelope(previous):
             return direct.canonical({'marker':direct.digest(previous['weekly-release.json']),
                 'rows':rows({n:b for n,b in previous.items() if n!='weekly-release.json'})})
 
+        def finish(publication,candidate,previous=None):
+            args={'backup':publication['backup'],'marker':direct.digest(candidate['weekly-release.json']),'previousBackup':previous}
+            return request('finalize',body=direct.canonical(args))
+
+        def precheck(previous,candidate,data,prior_backup=None):
+            info=json.loads(envelope(previous)); info['previousBackup']=prior_backup
+            info['plan']={'zip':len(data),'expanded':sum(map(len,candidate.values())),'files':len(candidate),
+                'parents':sum(n.count('/') for n in candidate),'markerBytes':len(candidate['weekly-release.json'])}
+            return request('preflight',body=direct.canonical(info))
         def attempt(data,prior,*,existing=()):
             nonlocal epoch,archive_hash
             epoch+=1
@@ -252,6 +147,53 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         assert request('inspect',bad=True)=={'error':'proof'}
         info=request('inspect')
         assert info['protocol']==direct.PROTOCOL and info['zip'] and info['ready'] and info['storage']=='host-quota',info
+        assert request('inspect',host=direct.ALIYUN_HOST)['current']==info['current']
+        assert request('inspect',host='other.invalid')==[]
+        with patch.dict(os.environ,{'WEEKLY_ALIYUN_HOST':''}):
+            assert direct.origin_hosts()==direct.HOSTS
+        with patch.dict(os.environ,{'WEEKLY_ALIYUN_HOST':direct.ALIYUN_HOST}):
+            assert direct.origin_hosts()==(direct.ALIYUN_HOST,)
+        with patch.dict(os.environ,{'WEEKLY_ALIYUN_HOST':'other.invalid'}):
+            try: direct.origin_hosts()
+            except ValueError: pass
+            else: raise AssertionError('untrusted Aliyun hostname')
+        for legacy_origin in [True,False]:
+            with patch.object(direct.socket,'create_connection') as dial:
+                c=direct.connection(direct.ALIYUN_HOST,legacy_origin)
+                c._create_connection(('dns.invalid',443)); c.close()
+                dial.assert_called_once_with((direct.ALIYUN_IP,443),20)
+        plan=precheck(old,files,payload)
+        assert plan['ready'] and plan['quota']['fits'] and plan['quota']['capacityBytes']==200000000
+        assert plan['quota']['peakBytes']>=plan['quota']['usedBytes']+len(payload)+sum(map(len,files.values()))+sum(map(len,old.values()))
+        assert not private.exists()
+        # Drive the real client through the PHP fixture; the only substituted boundary is HTTP.
+        with tempfile.TemporaryDirectory() as checkout:
+            archive_path=Path(checkout)/'release.zip'; archive_path.write_bytes(payload)
+            inventory=Path(checkout)/'inventory.json'; inventory.write_bytes(direct.canonical({'aliyun':rows(old)}))
+            with patch.object(direct,'post',side_effect=local_post) as transport, patch.dict(os.environ,{'WEEKLY_ALIYUN_HOST':''}):
+                planned=direct.preflight(archive_path,direct.digest(payload),False,inventory)
+                assert planned['candidateMarker']==direct.digest(files['weekly-release.json'])
+                assert [call.args[0] for call in transport.call_args_list]==list(direct.HOSTS)
+            def different_root(host,*args,**kwargs):
+                result=local_post(host,*args,**kwargs)
+                if host==direct.HOSTS[1]: result['rootIdentity']='a'*64
+                return result
+            with patch.object(direct,'post',side_effect=different_root), patch.dict(os.environ,{'WEEKLY_ALIYUN_HOST':''}):
+                try: direct.preflight(archive_path,direct.digest(payload),False,inventory)
+                except ValueError as exc: assert 'different Aliyun roots' in str(exc)
+                else: raise AssertionError('accepted different Aliyun virtual hosts')
+        with patch.object(direct,'connection') as factory, patch.dict(os.environ,{'WEEKLY_ALIYUN_HOST':direct.ALIYUN_HOST}):
+            response=factory.return_value.getresponse.return_value
+            response.status=301; response.read.return_value=b''; response.getheader.return_value='/moved%20path'
+            assert direct.origin_fetch('old')==(301,b'','/moved path')
+            factory.assert_called_once_with(direct.ALIYUN_HOST)
+            response.status=200; response.read.return_value=b'{}'
+            response.getheader.side_effect=lambda name,default: 'application/json; charset=UTF-8' if name=='Content-Type' else default
+            assert direct.origin_fetch('weekly-release.json')==(200,b'{}','')
+            response.getheader.side_effect=lambda name,default: 'text/html; charset=UTF-8' if name=='Content-Type' else default
+            try: direct.origin_fetch('weekly-release.json')
+            except ValueError as exc: assert 'Content-Type' in str(exc)
+            else: raise AssertionError('accepted HTML for the origin release marker')
         assert info['uploadActive'] is False and info['stagingClean'] is True
         native=request('inspect',shared=False)
         assert native['ready'] and native['storage'] in ('filesystem','host-quota'),native
@@ -275,6 +217,8 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         assert receiver.count(quota)==1
         script.write_text(receiver.replace(quota,'const HOST_QUOTA_BYTES = 10485760;'))
         assert not request('inspect')['ready']
+        low=precheck(old,files,payload)
+        assert not low['ready'] and not low['quota']['fits'] and 'space' in low['blockers']
         assert request('chunk',body=payload[:100])=={'error':'space'}
         assert (private/'v3-payload.zip').stat().st_size==0
         assert not (private/'v3-pending').exists()
@@ -315,13 +259,15 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         for error in ('reference','font_digest','font_header','font_license'):
             assert attempt(zip_bytes(with_inline_fonts(files,error)),old_envelope)=={'error':error}
         invalid={**files,'2026/phase-9999.html':b'<html></html>'}
-        issue=json.loads(invalid.pop('weekly-release.json'))['issue']
-        invalid['weekly-release.json']=content_marker(invalid,issue)
+        release=json.loads(invalid.pop('weekly-release.json'))
+        issue=release['issue']
+        old_fields={k:release[k] for k in ('issueSequence',) if k in release}
+        invalid['weekly-release.json']=content_marker(invalid,issue,**old_fields)
         assert attempt(zip_bytes(invalid),old_envelope)=={'error':'unregistered_page'}
         missing=dict(files)
         missing.pop('weekly-release.json')
         del missing[next(n for n in missing if n.endswith('.pf_index'))]
-        missing['weekly-release.json']=content_marker(missing,issue)
+        missing['weekly-release.json']=content_marker(missing,issue,**old_fields)
         assert attempt(zip_bytes(missing),old_envelope).get('error') in ('search','search_version')
         (public/dependency).write_bytes(b'edited')
         assert attempt(payload,old_envelope)=={'error':'previous_bytes'}
@@ -336,6 +282,11 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         occupied.unlink()
         first=attempt(payload,old_envelope)
         assert first.get('published') and first['cleaned'] and first['removed']==0,first
+        awaiting=request('inspect')
+        assert not awaiting['ready'] and awaiting['rotation']=='awaiting'
+        assert 'awaiting_finalize' in precheck(files,files,payload)['blockers']
+        assert finish(first,files)==finish(first,files)=={'finalized':True,'backup':first['backup'],
+            'retired':None,'marker':direct.digest(files['weekly-release.json'])}
         assert request('inspect')['ready']
         verify(files)
         assert all((public/n).stat().st_mode&0o777==0o644 for n in files)
@@ -348,8 +299,39 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         year,num=prior['issue'].split('/phase-')
         next_issue=year+'/phase-'+str(int(num)+1)
         updated[next_issue+'.html']=b'<html>next issue</html>'
+        fields={}
+        if not archive:
+            sequence=[issue,next_issue,'2027/phase-1','2027/phase-2']
+            next_issue=sequence[-1]
+            for page_key in ('2027/index',*sequence[2:]): updated[page_key+'.html']=b'<html>new year</html>'
+            fields={'issueSequence':sequence}
+        elif 'issueSequence' in prior:
+            fields={'issueSequence':[*prior['issueSequence'],next_issue]}
         updated['index.html']=f'<html><a href="/{next_issue}.html">Next</a></html>'.encode()
-        updated['weekly-release.json']=content_marker(updated,next_issue)
+        if not archive:
+            for seq,omit,add,error in [
+                ([],None,None,'issue_sequence'), (None,None,None,'issue_sequence'),
+                (dict(enumerate(sequence)),None,None,'issue_sequence'),
+                (sequence[1:],None,None,'issue_sequence'), (sequence[:-1],None,None,'issue_sequence'),
+                ([issue,'2026/phase-8',*sequence[2:]],None,None,'issue_sequence'),
+                ([issue,'2028/phase-1',next_issue],None,None,'issue_sequence'),
+                ([issue,'2027/phase-1','2026/phase-7',next_issue],None,None,'issue_sequence'),
+                (sequence,'2027/phase-1.html',None,'history'),(sequence,'2027/index.html',None,'history'),
+                (sequence,None,'2027/phase-3.html','unregistered_page'),
+                (sequence,None,'2025/index.html','unregistered_page'),
+                (sequence,None,'2025/2025-01-01.html','unregistered_page'),
+            ]:
+                invalid=dict(updated)
+                if omit: del invalid[omit]
+                if add: invalid[add]=b'<html>extra</html>'
+                invalid['weekly-release.json']=content_marker(invalid,next_issue,issueSequence=seq)
+                data=zip_bytes(invalid)
+                try: direct.archive_candidate(io.BytesIO(data))
+                except ValueError as exc: assert 'issue sequence' in str(exc)
+                else: raise AssertionError('accepted invalid issue sequence or page set')
+                assert attempt(data,envelope(files))=={'error':error}
+        updated['weekly-release.json']=content_marker(updated,next_issue,**fields)
+        direct.archive_candidate(io.BytesIO(zip_bytes(updated)))
         second=attempt(zip_bytes(updated),envelope(files))
         assert second.get('published') and second['removed']==0,second
         verify(updated)
@@ -361,7 +343,7 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         interrupted=dict(files)
         interrupted.pop('weekly-release.json')
         interrupted[issue+'.html']+=b'\n'
-        interrupted['weekly-release.json']=content_marker(interrupted,issue)
+        interrupted['weekly-release.json']=content_marker(interrupted,issue,**old_fields)
         site_write="ensure_ok(realpath($parent)===$parent && rename"
         assert receiver.count(site_write)==1
         script.write_text(receiver.replace(site_write,"if ($name==='index.html') throw new RuntimeException('test_stop'); "+site_write))
@@ -372,13 +354,103 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         restore({'backup':(private/'v3-pending').read_text()},old)
         assert request('inspect')['ready']
         assert all(not (public/n).exists() for n in interrupted.keys()-old.keys())
-        print('OK: v2 to v3 to next v3, two complete rollbacks and interrupted publication,',len(files),'candidate files')
+        script.write_text(receiver)
+        # Rehearse ownership migration from the existing v3 receiver. Its real receipt is
+        # the only way to identify the old backup; never infer ownership from a filename.
+        prior=attempt(payload,old_envelope)
+        assert prior['published']
+        assert finish(prior,files)['finalized']
+        journal=private/'v31-rotation.json'
+        journal.rename(work/'old-test-ledger')
+        update_payload=zip_bytes(updated)
+        assert precheck(files,updated,update_payload,prior['backup'])['ready']
+        second=attempt(update_payload,envelope(files))
+        assert second['published']
+        managed=private/('backup-'+prior['backup'])
+        current=private/('backup-'+second['backup'])
+        unknown=private/('backup-'+'f'*64)
+        unknown.mkdir(); (unknown/'note').write_bytes(b'manual copy')
+        (managed/'manual').write_bytes(b'operator file')
+        assert finish(second,updated,prior['backup'])=={'error':'backup_unknown'}
+        assert (managed/'manual').read_bytes()==b'operator file'
+        (managed/'manual').unlink()
+        item=current/'item-0'; original=item.read_bytes()
+        item.write_bytes(b'invalid')
+        assert finish(second,updated,prior['backup'])=={'error':'backup_bytes'}
+        assert managed.is_dir()
+        item.write_bytes(original)
+        pending=private/'v3-pending'
+        pending.write_text(second['backup'])
+        assert finish(second,updated,prior['backup'])=={'error':'writer_unavailable'} and managed.is_dir()
+        pending.unlink()
+        current_page=public/'index.html'
+        current_page.write_bytes(b'unexpected')
+        assert finish(second,updated,prior['backup'])=={'error':'live_bytes'} and managed.is_dir()
+        current_page.write_bytes(updated['index.html'])
+        # Stop midway through retirement, then leave an unrecognized object in quarantine.
+        # A retry must protect that object, bind the same directory and keep the new backup.
+        removal="ensure_ok(unlink($path),'retirement');"
+        assert receiver.count(removal)==1
+        script.write_text(receiver.replace(removal,removal+" if ($item==='item-1') throw new RuntimeException('test_stop');"))
+        assert finish(second,updated,prior['backup'])=={'error':'test_stop'}
+        script.write_text(receiver)
+        quarantine=private/('v31-retiring-'+prior['backup'])
+        assert request('inspect')['rotation']=='retiring' and current.is_dir() and not (quarantine/'item-1').exists()
+        (quarantine/'manual').write_text('operator file')
+        assert finish(second,updated,prior['backup'])=={'error':'backup_unknown'} and (quarantine/'manual').is_file()
+        (quarantine/'manual').unlink()
+        receipt=finish(second,updated,prior['backup'])
+        assert receipt=={'finalized':True,'backup':second['backup'],'retired':prior['backup'],
+            'marker':direct.digest(updated['weekly-release.json'])},receipt
+        with tempfile.TemporaryDirectory() as checkout:
+            source=Path(checkout)/'release.zip'; source.write_bytes(update_payload)
+            def verify_origin(archive,origin,full):
+                assert full
+                with ZipFile(archive) as z:
+                    assert all((public/n).read_bytes()==z.read(n) for n in z.namelist())
+            with patch.object(direct,'post',side_effect=local_post), patch.object(direct,'verify',side_effect=verify_origin):
+                assert direct.finalize(source,direct.digest(update_payload),False,second,previous_backup=prior['backup'])==receipt
+            with patch.object(direct,'post') as transport, patch.object(direct,'verify',side_effect=ValueError('origin readback failed')):
+                try: direct.finalize(source,direct.digest(update_payload),False,second)
+                except ValueError as exc: assert 'origin readback failed' in str(exc)
+                else: raise AssertionError('finalized without source readback')
+                transport.assert_not_called()
+        assert finish(second,updated,prior['backup'])==receipt and not managed.exists()
+        assert current.is_dir() and (unknown/'note').read_bytes()==b'manual copy'
+        # The next generation is already managed and rotates without supplying a legacy ID.
+        latest=dict(updated)
+        latest['archive.html']+=b'\n'
+        latest.pop('weekly-release.json')
+        latest['weekly-release.json']=content_marker(latest,next_issue,**fields)
+        third=attempt(zip_bytes(latest),envelope(updated))
+        assert third['published'] and current.is_dir()
+        confirmed=finish(third,latest)
+        assert confirmed['retired']==second['backup'] and not current.exists()
+        if not archive:
+            rewind=dict(files); rewind.pop('weekly-release.json')
+            rewind['weekly-release.json']=content_marker(rewind,issue,issueSequence=[issue])
+            data=zip_bytes(rewind)
+            (work/'rewind.zip').write_bytes(data)
+            (work/'new-inventory.json').write_bytes(direct.canonical({'aliyun':rows(latest)}))
+            with patch.object(direct,'post') as transport:
+                try: direct.preflight(work/'rewind.zip',direct.digest(data),False,work/'new-inventory.json')
+                except ValueError as exc: assert 'previously published' in str(exc)
+                else: raise AssertionError('rewind accepted by client preflight')
+                transport.assert_not_called()
+            assert attempt(data,envelope(latest))=={'error':'previous_page'}
+            verify(latest)
+            print('issueSequence: signed same-year/cross-year catch-up, exact page set, stale candidate and MIME verified')
+        restore(third,updated)
+        assert request('inspect')['rotation']=='restored' and not finish(second,updated).get('finalized')
+        print('single managed backup: signed preflight, origin pinning, explicit legacy receipt, guarded/idempotent finalize, rollback OK')
+        print('OK: previous release to v3 to next v3, two complete rollbacks and interrupted publication,',len(files),'candidate files')
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('archive',nargs='?',type=Path)
     p.add_argument('--previous-archive',type=Path)
+    p.add_argument('--previous-inventory',type=Path,help='reviewed inventory for a previous v3 archive')
     p.add_argument('--php',default='php')
     args=p.parse_args()
-    run(args.php,args.archive,args.previous_archive)
+    run(args.php,args.archive,args.previous_archive,args.previous_inventory)

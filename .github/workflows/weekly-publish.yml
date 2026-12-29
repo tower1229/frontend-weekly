@@ -5,6 +5,8 @@ on:
     - cron: '30 0 * * 1'
   workflow_dispatch: {}
 
+env:
+  WEEKLY_TARGET: ${{ vars.WEEKLY_TARGET || 'aliyun' }}
 permissions:
   contents: read
 concurrency:
@@ -105,10 +107,15 @@ jobs:
           corepack yarn install --frozen-lockfile --non-interactive --ignore-scripts
           python3 -B scripts/weekly-actions.py prepare-check
       - env:
-          WEEKLY_SIGNING_KEY: ${{ secrets.WEEKLY_SIGNING_KEY }}
+          WEEKLY_SIGNING_KEY: ${{ (vars.WEEKLY_TARGET == '' || vars.WEEKLY_TARGET == 'aliyun') && secrets.WEEKLY_SIGNING_KEY || '' }}
+          WEEKLY_ALIYUN_HOST: ${{ vars.WEEKLY_ALIYUN_HOST }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$WEEKLY_TARGET" == edge ]]; then
+            exec python3 -B scripts/weekly-actions.py check
+          fi
+          [[ "$WEEKLY_TARGET" == aliyun ]]
           umask 077
           mkdir .local-secrets
           key=.local-secrets/weekly-production-signing-v2.pem
@@ -168,14 +175,18 @@ jobs:
         env:
           WEEKLY_INTENT_ID: ${{ steps.retained.outputs.artifact-id }}
           WEEKLY_PROGRESS: ${{ runner.temp }}/weekly-progress.json
-          WEEKLY_SIGNING_KEY: ${{ secrets.WEEKLY_SIGNING_KEY }}
+          WEEKLY_SIGNING_KEY: ${{ (vars.WEEKLY_TARGET == '' || vars.WEEKLY_TARGET == 'aliyun') && secrets.WEEKLY_SIGNING_KEY || '' }}
+          WEEKLY_ALIYUN_HOST: ${{ vars.WEEKLY_ALIYUN_HOST }}
           WEEKLY_PROOF: ${{ needs.rebuild.outputs.proof }}
           WEEKLY_PUBLISH_ENABLED: ${{ vars.WEEKLY_PUBLISH_ENABLED }}
-          WEEKLY_USED_MIB: ${{ vars.WEEKLY_USED_MIB }}
           PLAYWRIGHT_CORE: ${{ runner.temp }}/browser/node_modules/playwright-core
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$WEEKLY_TARGET" == edge ]]; then
+            exec python3 -B scripts/weekly-publish.py --actions-dir "$RUNNER_TEMP/weekly-input"
+          fi
+          [[ "$WEEKLY_TARGET" == aliyun ]]
           : "${WEEKLY_SIGNING_KEY:?缺少签名密钥}"
           umask 077
           mkdir .local-secrets

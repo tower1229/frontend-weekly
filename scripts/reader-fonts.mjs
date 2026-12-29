@@ -20,11 +20,11 @@ const selectors = [
   '.legacy-content > ul:has(+ blockquote) > li:only-child > a:first-child',
 ]
 
-export function serifCharacters($) {
+export function serifCharacters($, elements = $(selectors.join(','))) {
   const ignored = 'pre, code, blockquote, [hidden], [aria-hidden=true], script, style'
-  const elements = $(selectors.join(',')).filter((_, el) => !$(el).closest(ignored).length).clone()
-  elements.find(ignored).remove()
-  const letters = elements.text().match(/[\p{Script=Han}\u3001-\u301f\uff01-\uff60]/gu) ?? []
+  const visible = elements.filter((_, el) => !$(el).closest(ignored).length).clone()
+  visible.find(ignored).remove()
+  const letters = visible.text().match(/[\p{Script=Han}\u3001-\u301f\uff01-\uff60]/gu) ?? []
   return [...new Set(letters)].sort()
 }
 
@@ -50,29 +50,40 @@ export function fontLicense() {
 // Unsupported characters are left to the browser's system fallback.
 export async function* fontSelections($) {
   let remaining = serifCharacters($)
+  // Only plain archive row titles and numbers have an invariant 700 weight.
+  // Any nested markup, other heading or author comment keeps the full axis.
+  const archiveRows = $('main.archive-page :is(.archive-details h3,.archive-number):not(:has(*))')
+  const otherLetters = archiveRows.length
+    ? new Set(serifCharacters($, $(selectors.join(',')).not(archiveRows))) : null
+  const splitBold = otherLetters && remaining.some(c => !otherLetters.has(c))
   for (const name of ['chinese-simplified', 'extra']) {
     if (!remaining.length) break
     const { buffer, characters } = await source(name)
     const letters = remaining.filter(c => characters.has(c.codePointAt(0)))
     if (!letters.length) continue
     remaining = remaining.filter(c => !characters.has(c.codePointAt(0)))
-    yield { buffer, letters }
+    const variable = otherLetters ? letters.filter(c => otherLetters.has(c)) : letters
+    if (variable.length) yield { buffer, letters: variable, weight: '200 900' }
+    // A 700 face can be selected anywhere on this page, including the footer.
+    // Cover every page character at 700 as well as the other roles' exact weights.
+    if (splitBold) yield { buffer, letters, weight: '700' }
   }
 }
 
 export async function withReaderFonts(html, emit) {
   const $ = load(html)
   const faces = []
-  for await (const { buffer, letters } of fontSelections($)) {
+  for await (const { buffer, letters, weight } of fontSelections($)) {
     const bytes = await subsetFont(buffer, letters.join(''), {
       targetFormat: 'woff2', noHinting: true, keepFeatures: [],
       preserveNameIds: [0, 7, 8, 9, 10, 11, 12, 13, 14],
+      variationAxes: weight === '700' ? { wght: 700 } : undefined,
     })
     const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
     const path = '/_astro/serif.' + hash + '.woff2'
     const range = letters.map(c => 'U+' + c.codePointAt(0).toString(16)).join(',')
     const url = emit(path, bytes)
-    faces.push(`@font-face{font-family:"Weekly Serif SC";font-style:normal;font-weight:200 900;font-display:swap;src:url("${url}") format("woff2");unicode-range:${range}}`)
+    faces.push(`@font-face{font-family:"Weekly Serif SC";font-style:normal;font-weight:${weight};font-display:swap;src:url("${url}") format("woff2");unicode-range:${range}}`)
   }
   if (!faces.length) return html
   assert($('head style[data-weekly-serif]').length === 0 && html.includes('</head>'))

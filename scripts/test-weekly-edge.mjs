@@ -36,6 +36,7 @@ async function checkHosts(browser) {
     ? current('main .edition-entry').length : current('main li > a:first-child').length
   const missing = []
   let offline = false
+  let edgeSite = false
   async function transport(route) {
     const url = new URL(route.request().url())
     const path = decodeURIComponent(url.pathname.slice(1)) || 'index.html'
@@ -44,7 +45,7 @@ async function checkHosts(browser) {
       if (offline) return route.abort('blockedbyclient')
       body = edge.get(path)
     } else if (baseline.hosts.includes(url.hostname)) {
-      body = aliyun.get(path)
+      body = (edgeSite ? edge : aliyun).get(path)
       if (path.startsWith('img/')) body ??= source.get(path)
     } else return route.abort('blockedbyclient')
     if (!body) {
@@ -54,6 +55,9 @@ async function checkHosts(browser) {
     return route.fulfill({ body, contentType: types.get(extname(path)) ?? 'application/octet-stream' })
   }
   await productionSmoke(browser, marker.issue, join(candidate, 'weekly-release.json'), count, transport)
+  edgeSite = true
+  await productionSmoke(browser, marker.issue, join(candidate, 'weekly-release.json'), count, transport, 'edge')
+  edgeSite = false
   const context = await browser.newContext({ serviceWorkers: 'block' })
   await context.route('**/*', transport)
   const page = await context.newPage()

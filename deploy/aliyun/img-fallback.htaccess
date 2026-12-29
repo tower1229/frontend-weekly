@@ -1,0 +1,5 @@
+# Review and append to public/img/.htaccess, AFTER the exact historical rules.
+# Do not install in the web root, replace existing rules, or put in release.zip.
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^(bing/[0-9]{8}\.(?:jpe?g|png|webp)|issues/[0-9]{4}/phase-[1-9][0-9]*/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)|previews/(?:(?:320|800|1100|1360)/)?(?:bing|covers)/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)\.webp)$ https://static.frontend-weekly.com/img/$1 [R=302,L]

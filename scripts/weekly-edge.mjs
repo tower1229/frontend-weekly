@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
+import { redirects } from './legacy-media-rules.mjs'
 
 export const sha = data => createHash('sha256').update(data).digest('hex')
 export const baseline = JSON.parse(readFileSync(new URL('../deploy/aliyun/legacy-phase4-baseline.json', import.meta.url)))
@@ -92,7 +93,9 @@ export function split(dist, commit, origin) {
   const index = new Map()
   const versions = new Set()
   for (const [name, data] of tree(dist)) {
-    if (name === 'weekly-edge.json' || name.startsWith('media/')) {
+    // The common marker binds both inventories and so is checked separately.
+    if (name === 'weekly-release.json') continue
+    if (name === 'weekly-edge.json' || name.startsWith('media/') || name.startsWith('assets/img/')) {
       derived.set(name, sha(data))
       continue
     }
@@ -120,9 +123,17 @@ export function split(dist, commit, origin) {
     paths.set(name, origin + '/' + encodeURI(key))
   }
 
+  // Previous VuePress bookmarks must resolve even with no Aliyun redirects.
+  const history = JSON.parse(readFileSync(new URL('../docs/astro-migration-baseline.json', import.meta.url)))
+  for (const {from, to} of redirects(history)) {
+    const bytes = edge.get(new URL(to).pathname.slice(1))
+    assert(bytes, 'Missing historical asset: ' + from)
+    edge.set(from.slice(1), bytes)
+  }
+
   const build = sha(JSON.stringify([commit, origin, entries]))
   if (derived.size) {
-    assert.equal(derived.size, media.size + 1)
+    assert.equal(derived.size, edge.size - source.size + 1)
     for (const [name, data] of edge) {
       if (!source.has(name)) assert.equal(derived.get(name), sha(data), name)
     }

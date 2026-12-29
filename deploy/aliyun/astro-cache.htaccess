@@ -1,0 +1,6 @@
+# Optional. Apply only inside public/_astro/ after checking AllowOverride.
+<IfModule mod_headers.c>
+    <FilesMatch "^(?:serif\.[0-9a-f]{16}\.woff2|[a-zA-Z0-9._-]+\.(?=[a-z]*[A-Z0-9_-])[a-zA-Z0-9_-]{8}\.(?:css|js))$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+</IfModule>

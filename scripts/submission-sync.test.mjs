@@ -98,7 +98,7 @@ test('命令行从公开投稿、私聊批选到跨端补评与远端读回，�
   const master = tip('master')
   const command = 'scripts/weekly-inbox.mjs'
   write(command, readFileSync(new URL('./weekly-inbox.mjs', import.meta.url)))
-  for (const name of ['editions', 'issue-input', 'submission-inbox', 'submission-draft', 'submission-sync']) {
+  for (const name of ['editions', 'issue-input', 'issue-content', 'submission-inbox', 'submission-draft', 'submission-sync']) {
     symlinkSync(new URL('./' + name + '.mjs', import.meta.url), join(root, 'scripts', name + '.mjs'))
   }
   // Exercise the production CLI and stdin contract, replacing only public HTTP and Git transport.
@@ -107,9 +107,10 @@ test('命令行从公开投稿、私聊批选到跨端补评与远端读回，�
     title: '投稿', body: '### 原文链接\n\nhttps://example.org/' + number + '\n\n### 推荐理由\n\n读者建议。',
   }))
   write('no-network.mjs', 'globalThis.fetch = async () => Response.json(' + JSON.stringify(issues) + ')')
-  const run = (mode, input) => {
+  const run = (mode, input, option) => {
     const args = ['--import', './no-network.mjs', command, mode]
-    if (input?.reading) args.push('--reading')
+    if (option) args.push(option)
+    else if (input?.reading) args.push('--reading')
     return JSON.parse(execFileSync(process.execPath, args, {
       cwd: root, input: JSON.stringify(input), encoding: 'utf8', env: transport, stdio: ['pipe', 'pipe', 'pipe'],
     }))
@@ -119,7 +120,10 @@ test('命令行从公开投稿、私聊批选到跨端补评与远端读回，�
     const reviewed = list.rows.map(({ number, url, revision }) => ({
       number, url, revision, read: true, title: '核读标题 ' + number, intro: '保留导读 ' + number, topic: '实践',
     }))
-    const request = { key: list.key, reply, reviewed, reading }
+    const input = { key: list.key, listVersion: list.listVersion, reply, reviewed, reading }
+    const request = reading ? {
+      ...input, reply: '确认', candidate: { reply, candidateId: run('candidate', input).candidateId },
+    } : input
     const { planId } = run('plan', request)
     assert.equal(tip('dev'), list.base)
     return run('apply', { ...request, planId })
@@ -144,6 +148,23 @@ test('命令行从公开投稿、私聊批选到跨端补评与远端读回，�
   assert.equal(remoteText, before + '\n## 实践\n\n- [核读标题 25](https://example.org/25)\n\n' +
     reply.slice(3) + '\n\n> 保留导读 25\n\n- [核读标题 23](https://example.org/23)\n\n> 保留导读 23')
   assert.equal(git('diff', '--name-only', base, 'HEAD'), file)
+
+  const local = run('list', {}, '--edit')
+  const edit = { key: local.key, listVersion: local.listVersion, edits: {
+    comments: [{ url: 'https://example.org/25', action: 'clear' }],
+    grouping: [{ url: 'https://example.org/25', topic: '拆分主题' }, { url: 'https://example.org/23', topic: '实践' }],
+  } }
+  const candidate = run('candidate', edit, '--edit')
+  const approved = { ...edit, reply: '确认', candidateId: candidate.candidateId }
+  const plan = run('plan', approved, '--edit')
+  assert.equal(tip('dev'), pending.commit)
+  const result = run('apply', { ...approved, planId: plan.planId }, '--edit')
+  assert.equal(result.status, 'synced')
+  assert.equal(result.commit, tip('dev'))
+  assert.equal(tip('master'), master)
+  const edited = git('--git-dir=' + remote, 'show', 'dev:' + file)
+  assert.match(edited, /## 拆分主题[\s\S]*核读标题 25[\s\S]*保留导读 25/)
+  assert.doesNotMatch(edited, /这句原话要保留|还有第二段/)
 })
 
 test('仅提交已审核的一份草稿，保留无关暂存与工作区，重复入稿核对远端后返回原提交', t => {

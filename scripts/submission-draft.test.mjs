@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { load } from "cheerio";
 import { issueEditLayout, readSubmission } from "./issue-content.mjs";
 import { articleIdentity } from "./issue-input.mjs";
-import { mergeSelections } from "./submission-draft.mjs";
+import { editDraft, mergeSelections } from "./submission-draft.mjs";
 
 const heading = "# 开发者周刊：2027-1 期";
 const entry = (title, url, intro) => "- [" + title + "](" + url + ")\n\n> " + intro + "\n";
@@ -219,4 +219,78 @@ test("源码边界歧义停止，围栏中的假标题不干扰正常落稿", as
   assert.throws(() => mergeSelections(refs, [{ ...valid, comment: "嵌入间接图片 ![报告]。" }]),
     /评论结构或行内链接发生变化/);
   assert.deepEqual(mergeSelections(source, []), { source, changes: [] });
+});
+
+test("首次补评、去重追加、明确替换和清空都保留原题、原导读与链接", async () => {
+  const url = "https://example.test/journal";
+  const source = [
+    heading, "", "## 讨论", "", "- [要保留的标题](" + url + ")", "  > 原始备用导读。", "",
+    "## 前端周刊", "", "保留旧页尾。", "",
+  ].join("\r\n");
+  const apply = (body, action, comment) => editDraft(body, {
+    comments: [{ url: url + "?utm_campaign=f#test", action, comment }],
+  });
+  const first = apply(source, "append", "原话第一段。\n\n原话第二段。[材料](https://example.test/read)");
+  assert.equal(first.comments[0].action, "commented");
+  assert.match(first.source, /  原话第一段。\r\n\r\n  原话第二段/);
+  const extra = "原话第一段。\n\n新第三段。\n\n新第三段。\n\n我保留  **强调**。";
+  const appended = apply(first.source, "append", extra);
+  assert.equal(appended.comments[0].action, "appended");
+  assert.equal(appended.source.match(/原话第一段。/g).length, 1);
+  assert.equal(appended.source.match(/新第三段。/g).length, 1);
+  assert.match(appended.source, /我保留  \*\*强调\*\*。/);
+  assert.equal(apply(appended.source, "append", extra).source, appended.source);
+  assert.equal((await check(appended.source)).count, 1);
+
+  const replacement = apply(appended.source, "replace", "由本人明确改写的评论。");
+  assert.equal(replacement.comments[0].action, "replaced");
+  assert.doesNotMatch(replacement.source, /原话第一段|新第三段|强调/);
+  assert.match(replacement.source, /原始备用导读|保留旧页尾/);
+  const publicReplacement = load((await check(replacement.source)).html);
+  assert.equal(publicReplacement(".entry-comment").text().trim(), "由本人明确改写的评论。");
+  assert.equal(publicReplacement(".entry-intro").length, 0);
+  const cleared = apply(replacement.source, "clear");
+  assert.equal(cleared.comments[0].action, "cleared");
+  assert.match(cleared.source, /要保留的标题|保留旧页尾/);
+  const publicRestored = load((await check(cleared.source)).html);
+  assert.equal(publicRestored(".entry-comment").length, 0);
+  assert.equal(publicRestored(".entry-intro").text().trim(), "原始备用导读。");
+  assert.deepEqual(apply(cleared.source, "clear").comments, [{ url, action: "unchanged" }]);
+  assert.throws(() => apply(first.source, "replace", ""), /作者原话/);
+  assert.throws(() => apply(first.source, "clear", "误删后补入"), /清空不得携带/);
+  assert.throws(() => apply(first.source, undefined, "未经明确操作"), /须明确/);
+});
+
+test("整期归类保留手记、封面、尾部，并迁移选文的原始 Markdown 区块", async () => {
+  const intro = "[![合成封面](/img/bing/20270104.png)](https://www.bing.com/search?q=x)\n\n摄影：合成来源\n\n";
+  const lead = "未分组的夜间手记。\n\n> 独立引用。\n\n";
+  const a = "- [第一项](https://example.test/a)\n\n保留段一。\n\n保留段二。\n\n> 第一项的客观导读。\n";
+  const b = "- [第二项][b-ref]\n  > 第二项的客观导读。\n";
+  const c = "- [第三项](https://example.test/c)\n\n> 第三项的客观导读。\n";
+  const refs = "[b-ref]: https://example.test/b\n\n";
+  const footer = "## 加群交流\n\n页尾不能变。\n";
+  const source = heading + "\n\n" + intro + lead + "## 工具实践\n\n" + a +
+    "\n## 工具方法\n\n" + b + "\n## 独立手记\n\n~~~~txt\n这里是手记，不归类。\n~~~~\n\n" +
+    c + "\n" + refs + footer;
+  const grouping = [
+    { url: "https://example.test/a", topic: "合并工具" },
+    { url: "https://example.test/b?utm_source=new", topic: "合并工具" },
+    { url: "https://example.test/c", topic: "" },
+  ];
+  const result = editDraft(source, { grouping });
+  assert.equal(result.moved, 3);
+  assert.deepEqual(result.removedTopics, ["工具实践", "工具方法"]);
+  assert.ok(result.source.startsWith(heading + "\n\n" + intro + lead));
+  assert.ok(result.source.endsWith(footer));
+  for (const raw of [a, b, c, refs]) assert(result.source.includes(raw));
+  assert.match(result.source, /## 独立手记\n\n~~~~txt\n这里是手记，不归类。\n~~~~/);
+  const rendered = await check(result.source);
+  assert.deepEqual(rendered.headlines, ["第三项", "第一项", "第二项"]);
+  assert.deepEqual(rendered.topics, ["独立手记", "合并工具"]);
+  assert.equal(editDraft(result.source, { grouping }).source, result.source);
+  assert.throws(() => editDraft(source, { grouping: grouping.slice(1) }), /涵盖当期/);
+  assert.throws(() => editDraft(source, { grouping: [grouping[0], grouping[0], ...grouping.slice(2)] }), /未知或重复/);
+
+  const pure = heading + "\n\n## 手记\n\n这是一篇独立手记。\n";
+  assert.equal(editDraft(pure, { grouping: [] }).source, pure);
 });

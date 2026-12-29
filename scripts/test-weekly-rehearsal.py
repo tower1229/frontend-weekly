@@ -53,6 +53,8 @@ headline: 跨年离线演练
 
 手记里的示例 `<img src="/img/example-only.png">` 保留原文。
 
+![本期示例插图](/img/issues/2027/phase-1/figure.png)
+
 ![外站示例插图](https://example.invalid/notes.png)
 """
 
@@ -126,11 +128,14 @@ def synchronize_draft(main):
         m.run('node', 'scripts/test-weekly-preview.mjs', issue, 'empty')
     cover = m.ROOT/'public/img/bing/20270104.jpg'
     shutil.copyfile(cover.with_name('20261228.jpg'), cover)
+    illustration = m.ROOT/'public/img/issues/2027/phase-1/figure.png'
+    illustration.parent.mkdir(parents=True)
+    illustration.write_bytes(importlib.import_module('test-weekly-illustrations').png(79))
     draft.write_text(fixture.replace('headline:', 'hold: true\nheadline:'))
     assert m.editorial(issue, date, m.ROOT)['status'] == 'deferred'
     draft.write_text(fixture)
     assert m.editorial(issue, date, m.ROOT)['count'] == 3
-    git('add', '--', issue + '.md', 'public/img/bing/20270104.jpg')
+    git('add', '--', issue + '.md', 'public/img/bing/20270104.jpg', str(illustration))
     git('commit', '-qm', 'Completed synthetic submission')
     git('push', '-q', 'origin', 'dev')
     head = git('rev-parse', 'HEAD')
@@ -143,6 +148,12 @@ def check_visible(root, published):
     assert (root/'dist/2027/phase-1.html').exists() == published
     assert (root/'dist/img/bing/20270104.jpg').exists() == published
     assert (root/'candidate/2027/phase-1.html').exists() == published
+    illustration = 'img/issues/2027/phase-1/figure.png'
+    assert (root/'dist'/illustration).exists() == published
+    assert not (root/'candidate'/illustration).exists()
+    if published:
+        digest = p.direct.digest((root/'dist'/illustration).read_bytes())
+        assert ('https://' + p.EDGE + '/media/' + digest + '/' + illustration) in (root/'candidate/2027/phase-1.html').read_text()
     for tree in ['candidate', 'dist']:
         for path in (root/tree).rglob('*'):
             if not path.is_file() or path.suffix not in ('.html', '.txt', '.xml', '.json'):
@@ -260,7 +271,10 @@ def main():
     safe = dict(GIT_ALLOW_PROTOCOL='file', GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                 GIT_CONFIG_COUNT='0', GIT_AUTHOR_DATE='2026-12-29T12:00:00+08:00',
                 GIT_COMMITTER_DATE='2026-12-29T12:00:00+08:00', ASTRO_TELEMETRY_DISABLED='1')
-    with TemporaryDirectory(prefix='weekly-cross-year-') as tmp, patch.dict(os.environ, safe):
+    with TemporaryDirectory(prefix='weekly-cross-year-') as tmp, patch.dict(os.environ, safe), \
+            patch.object(p.direct, 'preflight', return_value={'quota':{'chargedBytes':90*p.MIB,'peakBytes':130*p.MIB}}), \
+            patch.object(p.direct, 'finalize', return_value={'retired':None}):
+        os.environ['WEEKLY_TARGET']='aliyun'
         work = Path(tmp).resolve()
         for name in ('EXPECTED_PROOF', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'WEEKLY_PREVIEW_DRAFT', 'WEEKLY_PROGRESS'):
             os.environ.pop(name, None)

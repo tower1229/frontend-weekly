@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import {
   articleIdentity, isFooterHeading, issueMarkdown as markdown,
-  requireThat, dateTime, readFrontmatter, verifyCover, webUrl,
+  requireThat, dateTime, readFrontmatter, verifyCover, verifyIllustrations, webUrl,
 } from "./issue-input.mjs";
 
 const escape = markdown.utils.escapeHtml;
@@ -17,6 +17,7 @@ const issuePattern = /^\d{4}\/phase-[1-9]\d*$/;
  * @property {number} characters
  * @property {string} html
  * @property {Cover} [cover]
+ * @property {{ path: string, bytes: number, sha256: string }[]} [illustrations]
  * @property {string[]} topics
  * @property {string[]} headlines
  * @property {string} summary
@@ -174,6 +175,7 @@ function parseSections(blocks, key, offset) {
           `第 ${pending.line} 行「${pending.title}」的导读没有可读文字`);
         pending.intro = intro;
         pending.introLine = lineOf(block[0]) - 1;
+        pending.introEndLine = block[0].map[1] + offset;
         pending = undefined;
         return;
       }
@@ -354,14 +356,18 @@ export function issueEditLayout(source) {
   const { sections } = parseSections(blocks, "", offset);
   return {
     footerLine,
-    sections: sections.map(({ name, items }, index) => ({
+    sections: sections.map(({ name, heading, items }, index) => ({
       name,
+      headingLines: heading?.[0].map.map(line => line + offset),
       endLine: sections[index + 1] ? sections[index + 1].heading[0].map[0] + offset : footerLine,
       entries: items.flatMap(({ entry }) => entry ? [{
         identity: entry.identity,
+        href: entry.href,
         title: entry.title,
         intro: entry.intro.filter(token => token.type === "inline").map(token => inlineText(token.children)).join("\n"),
         introLine: entry.introLine,
+        entryLines: [entry.line - 1, entry.introEndLine],
+        commentLines: entry.comments.map(block => block[0].map.map(line => line + offset)),
         comments: entry.comments.map(block => block.find(token => token.type === "inline").content),
         commentResources: entry.comments.flatMap(block => childrenOf(block).flatMap(token => {
           if (token.type === "link_open") return [token.attrGet("href")];
@@ -395,6 +401,7 @@ export async function readSubmission(source, options) {
     const { html, headlines, text } = renderSections(nonempty, count, env);
     result.count = count;
     result.characters = characterCount(text);
+    result.illustrations = await verifyIllustrations(html, key, root);
     result.html = html;
     result.topics = [...new Set([...(metadata.tags ?? []), ...nonempty.map(section => section.name).filter(Boolean)])];
     result.headlines = headlines;

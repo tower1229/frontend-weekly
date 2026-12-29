@@ -18,7 +18,7 @@ const years = [...new Set(issues.map((issue) => issue.year))];
 <main id="main-content" tabindex="-1" class="home-page">
   {latest ? (
     <section class:list={['home-lead', { 'home-lead-no-cover': !latest.cover }]} aria-labelledby="lead-heading">
-      {latest.cover && <Cover cover={latest.cover} />}
+      {latest.cover && <Cover cover={latest.cover} home />}
       <div class="home-lead-text">
         <div class="issue-dateline">
           <span>{latest.label}</span>

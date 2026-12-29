@@ -46,8 +46,9 @@ function priority(string $name): int {
 // runtime may disable disk_free_space. Only inspect metadata, never follow links.
 const HOST_QUOTA_BYTES = 200000000;
 const HOST_ENTRY_LIMIT = 91200;
-function check_host_quota(string $root, int $bytes, int $entries): void {
-    $remaining=HOST_QUOTA_BYTES-$bytes-4096*$entries;
+function quota_report(string $private, int $bytes, int $entries): array {
+    $root=dirname($private);
+    $used=0; $allocated=0; $count=0; $charged=0;
     $dirs=[$root];
     clearstatcache();
     while ($dirs) {
@@ -59,25 +60,27 @@ function check_host_quota(string $root, int $bytes, int $entries): void {
             if ($name==='.' || $name==='..') continue;
             $path=$dir.'/'.$name;
             $stat=lstat($path);
-            $entries++;
-            ensure_ok($stat!==false && $entries<=HOST_ENTRY_LIMIT,'quota_entry');
+            $count++;
+            ensure_ok($stat!==false && $count<=HOST_ENTRY_LIMIT,'quota_entry');
             $kind=$stat['mode']&0170000;
             ensure_ok($kind===0040000 || $kind===0100000,'quota_entry');
             if ($kind===0040000) $dirs[]=$path;
-            $remaining-=4096+max($stat['size'],0);
-            ensure_ok($remaining>=0,'space');
+            $size=max($stat['size'],0);
+            $blocks=max($stat['blocks']??0,0)*512;
+            $used+=$size; $allocated+=$blocks; $charged+=max($size+4096,$blocks);
         }
     }
-    ensure_ok($remaining>=0 && $entries<=HOST_ENTRY_LIMIT,'space');
+    $reserve=10*BLOCK;
+    $peak=$charged+$bytes+4096*$entries;
+    $free=function_exists('disk_free_space') ? disk_free_space($root) : null;
+    $fits=$peak+$reserve<=HOST_QUOTA_BYTES && $count+$entries<=HOST_ENTRY_LIMIT &&
+        ($free===null || ($free!==false && $free>=$bytes+4096*$entries+$reserve));
+    return ['usedBytes'=>$used,'allocatedBytes'=>$allocated,'currentEntries'=>$count,'chargedBytes'=>$charged,
+        'peakBytes'=>$peak,'peakEntries'=>$count+$entries,'reserveBytes'=>$reserve,'capacityBytes'=>HOST_QUOTA_BYTES,
+        'entryLimit'=>HOST_ENTRY_LIMIT,'fits'=>$fits];
 }
 function space_for(string $private, int $bytes, int $entries=1): void {
-    $needed=$bytes+10*BLOCK;
-    if (!function_exists('disk_free_space')) {
-        check_host_quota(dirname($private),$needed,$entries);
-        return;
-    }
-    $free=disk_free_space(dirname($private));
-    ensure_ok($free!==false && $free>=$needed,'space');
+    ensure_ok(quota_report($private,$bytes,$entries)['fits'],'space');
 }
 function read_upload_state(string $state): array {
     ensure_ok(!is_link($state),'state');
@@ -141,38 +144,62 @@ function previous_release(string $root, string $body): array {
     ksort($previous,SORT_STRING);
     return $previous;
 }
+function sequenced_pages($sequence, string $issue, array $pages): array {
+    ensure_ok(is_array($sequence) && count($sequence)>0 && count($sequence)<=1500 &&
+        $sequence[0]==='2026/phase-6' && end($sequence)===$issue,'issue_sequence');
+    $lastYear=2026; $lastNumber=5;
+    foreach ($sequence as $key) {
+        ensure_ok(is_string($key) && preg_match('~^([0-9]{4})/phase-([1-9][0-9]{0,3})$~D',$key,$parts),'issue_sequence');
+        $year=(int)$parts[1]; $number=(int)$parts[2];
+        ensure_ok(($year===$lastYear && $number===$lastNumber+1) ||
+            ($year===$lastYear+1 && $number===1),'issue_sequence');
+        $pages[$key.'.html']=true;
+        $lastYear=$year; $lastNumber=$number;
+    }
+    return $pages;
+}
 function validate_site(array $rows, array $stage, array $previous): void {
     $read=static function(string $name) use ($stage): string {
         ensure_ok(isset($stage[$name]),'required_file');
         return file_get_contents($stage[$name]);
     };
-    $release=json_decode($read('weekly-release.json'),true,16,JSON_THROW_ON_ERROR);
+    $release=json_decode($read('weekly-release.json'),false,16,JSON_THROW_ON_ERROR);
+    ensure_ok(is_object($release),'release');
     $content=$rows;
     unset($content['weekly-release.json']);
     ensure_ok(strlen(canonical(['marker'=>$rows['weekly-release.json'][2],'rows'=>array_values($content)]))<=BLOCK,'next_inventory_size');
-    ensure_ok(hash('sha256',canonical(array_values($content)))===($release['edge']['candidateBeforeManifestSha256']??null),'inventory');
-    $issue=$release['issue']??'';
+    ensure_ok(hash('sha256',canonical(array_values($content)))===($release->edge->candidateBeforeManifestSha256??null),'inventory');
+    $issue=$release->issue??'';
     ensure_ok(is_string($issue) && preg_match('~^[0-9]{4}/phase-[1-9][0-9]*$~D',$issue),'issue');
     $page=$issue.'.html';
     $origin='https://static.frontend-weekly.com';
-    ensure_ok(($release['edge']['origin']??null)===$origin &&
-        preg_match('~^[a-f0-9]{40}$~D',$release['commit']??'') &&
-        preg_match('~^[a-f0-9]{64}$~D',$release['edge']['build']??'') &&
-        preg_match('~^[a-f0-9]{64}$~D',$release['edge']['inventorySha256']??''),'release');
-    $image=$release['edge']['image']??'';
+    ensure_ok(($release->edge->origin??null)===$origin &&
+        preg_match('~^[a-f0-9]{40}$~D',$release->commit??'') &&
+        preg_match('~^[a-f0-9]{64}$~D',$release->edge->build??'') &&
+        preg_match('~^[a-f0-9]{64}$~D',$release->edge->inventorySha256??''),'release');
+    $image=$release->edge->image??'';
     ensure_ok(preg_match('~^'.preg_quote($origin,'~').'/media/([a-f0-9]{64})/(img/bing/[0-9]{8}\.(?:jpe?g|webp|png))$~D',$image,$cover)===1 &&
         ($rows[$cover[2]][2]??null)===$cover[1],'cover');
     $pinned=['index.html',$page,$cover[2]];
-    ensure_ok(count($release['files']??[])===count($pinned),'page');
-    foreach ($pinned as $name) ensure_ok(isset($rows[$name]) && $rows[$name][2]===($release['files'][$name]??null),'page');
+    ensure_ok(is_object($release->files??null) && count((array)$release->files)===count($pinned),'page');
+    foreach ($pinned as $name) ensure_ok(isset($rows[$name]) && $rows[$name][2]===($release->files->{$name}??null),'page');
 
     $pages=array_fill_keys(json_decode(HISTORY,true,8,JSON_THROW_ON_ERROR),true);
-    foreach ($previous as [$name]) if (str_ends_with($name,'.html')) $pages[$name]=true;
+    if (property_exists($release,'issueSequence')) {
+        ensure_ok(isset($previous['2026/phase-5.html']),'previous_page');
+        $pages['2026/phase-5.html']=true;
+        $pages=sequenced_pages($release->issueSequence,$issue,$pages);
+    } else {
+        foreach ($previous as [$name]) if (str_ends_with($name,'.html')) $pages[$name]=true;
+    }
     $pages[$page]=true;
     foreach (array_keys($pages) as $name) {
         if (preg_match('~^([0-9]{4})/~',$name,$year)) $pages[$year[1].'/index.html']=true;
     }
     $pages['archive.html']=true;
+    foreach ($previous as [$name]) {
+        if (str_ends_with($name,'.html')) ensure_ok(isset($pages[$name]),'previous_page');
+    }
     foreach (array_keys($pages) as $name) ensure_ok(isset($rows[$name]),'history');
     foreach (['rss.xml','sitemap.xml','robots.txt','llms.txt','favicon.svg'] as $name) $read($name);
     $search=[]; $parts=[]; $searchRows=[];
@@ -226,7 +253,7 @@ function backup_release(string $private, string $root, array $previous, array $c
     $id=hash('sha256',$from.$to.$epoch);
     $backup=$private.'/backup-'.$id;
     $building=$backup.'.building';
-    space_for($private,array_sum(array_column($previous,1))+2*BLOCK,count($previous)+4);
+    space_for($private,array_sum(array_column($previous,1))+2*BLOCK+6*strlen($candidateMarker),count($previous)+8);
     ensure_ok(!file_exists($backup) && !is_link($building) && mkdir($building,0700),'backup_exists');
     $created=[];
     try {
@@ -260,8 +287,159 @@ function backup_release(string $private, string $root, array $previous, array $c
     }
     return $id;
 }
-function publish_zip(string $zip, string $private, string $root, string $body, string $epoch): array {
+// Only pointers written for a successful publication can nominate a predecessor.
+// A pre-3.1 backup requires its independently retained signed publication receipt.
+function hex_digest($value): bool {
+    return is_string($value) && preg_match('/^[a-f0-9]{64}$/D',$value)===1;
+}
+function rotation_state(string $private): ?array {
+    $path=$private.'/v31-rotation.json';
+    ensure_ok(!is_link($path) && !file_exists($path.'.tmp') && !is_link($path.'.tmp'),'rotation_state');
+    if (!file_exists($path)) return null;
+    ensure_ok(is_file($path) && filesize($path)<=4096,'rotation_state');
+    $state=json_decode(file_get_contents($path),true,8,JSON_THROW_ON_ERROR);
+    ensure_ok(is_array($state) && in_array($state['phase']??null,['awaiting','retiring','finalized','restored'],true)
+        && hex_digest($state['marker']??null),'rotation_state');
+    if ($state['phase']==='restored') {
+        ensure_ok(($state['keep']??null)===null && ($state['prior']??null)===null,'rotation_state');
+    } else {
+        ensure_ok(hex_digest($state['archive']??null) && is_bool($state['legacy']??null) &&
+            isset($state['keep']) && array_key_exists('prior',$state),'rotation_state');
+        foreach ([$state['keep'],$state['prior']] as $pointer) {
+            if ($pointer===null) continue;
+            ensure_ok(is_array($pointer) && hex_digest($pointer['id']??null) && hex_digest($pointer['manifest']??null) &&
+                is_int($pointer['inode']??null) && is_int($pointer['device']??null),'rotation_state');
+        }
+        ensure_ok($state['keep']['id']!==($state['prior']['id']??null),'rotation_state');
+    }
+    return $state;
+}
+function save_rotation(string $private, array $state): void {
+    $path=$private.'/v31-rotation.json';
+    $tmp=$path.'.tmp';
+    $file=fopen($tmp,'xb');
+    ensure_ok($file!==false,'rotation_state');
+    try {
+        $raw=canonical($state);
+        try { ensure_ok(fwrite($file,$raw)===strlen($raw) && fflush($file),'rotation_state'); }
+        finally { fclose($file); }
+        ensure_ok(rename($tmp,$path),'rotation_state');
+    } finally { if (is_file($tmp)) unlink($tmp); }
+}
+function backup_pointer(string $dir, string $id): array {
+    ensure_ok(hex_digest($id) && realpath($dir)===$dir && is_dir($dir) && (fileperms($dir)&0077)===0,'backup_identity');
+    $manifest=$dir.'/backup.json';
+    ensure_ok(!is_link($manifest) && is_file($manifest) && lstat($manifest)['nlink']===1 &&
+        filesize($manifest)<=32*BLOCK,'backup_manifest');
+    $stat=lstat($dir);
+    return ['id'=>$id,'device'=>$stat['dev'],'inode'=>$stat['ino'],'manifest'=>hash_file('sha256',$manifest)];
+}
+function backup_inventory(array $rows, bool $legacy): array {
+    ensure_ok(array_is_list($rows) && count($rows)>0 && count($rows)<=1500,'backup_inventory');
+    $last=''; $total=0; $content=[]; $marker=null;
+    foreach ($rows as $row) {
+        ensure_ok(is_array($row) && count($row)===3 && array_is_list($row),'backup_inventory');
+        [$name,$size,$digest]=$row;
+        ensure_ok(is_string($name) && strcmp($last,$name)<0 && safe_name($name,$legacy) &&
+            is_int($size) && $size>0 && $size<=8*BLOCK && hex_digest($digest),'backup_inventory');
+        $last=$name; $total+=$size;
+        if ($name==='weekly-release.json') $marker=$digest; else $content[]=$row;
+    }
+    ensure_ok($total<=32*BLOCK && $marker!==null,'backup_inventory');
+    return [$marker,hash('sha256',canonical($content))];
+}
+// Validate all names and bytes before authorizing the first removal. Only a previously
+// verified manifest bound to the same directory inode may have missing items on retry.
+function verified_backup(string $dir, array $pointer, bool $partial=false, ?string $live=null): array {
+    ensure_ok(backup_pointer($dir,$pointer['id'])===$pointer,'backup_identity');
+    $manifest=json_decode(file_get_contents($dir.'/backup.json'),true,16,JSON_THROW_ON_ERROR);
+    [$from,$before]=backup_inventory($manifest['previous'],true);
+    [$to,$after]=backup_inventory($manifest['candidate'],false);
+    $marker=$manifest['candidateMarker'];
+    ensure_ok(is_string($marker) && hash('sha256',$marker)===$to &&
+        (json_decode($marker,true,16,JSON_THROW_ON_ERROR)['edge']['candidateBeforeManifestSha256']??null)===$after &&
+        preg_match('/^[0-9]{10}$/D',$manifest['epoch']) &&
+        hash('sha256',$from.$to.$manifest['epoch'])===$pointer['id'],'backup_identity');
+    if ($live!==null) {
+        foreach ($manifest['candidate'] as [$name,$size,$digest]) {
+            $path=destination($live,$name);
+            ensure_ok(is_file($path) && filesize($path)===$size && hash_file('sha256',$path)===$digest,'live_bytes');
+        }
+    }
+    $items=[];
+    foreach ($manifest['previous'] as $i=>[$name,$size,$hash]) {
+        $item='item-'.$i; $path=$dir.'/'.$item; $items[$item]=[$size,$hash];
+        if ($partial && !file_exists($path) && !is_link($path)) continue;
+        $stat=lstat($path);
+        ensure_ok($stat!==false && ($stat['mode']&0170000)===0100000 && $stat['nlink']===1 &&
+            $stat['size']===$size && hash_file('sha256',$path)===$hash,'backup_bytes');
+        if ($name==='weekly-release.json') ensure_ok(
+            (json_decode(file_get_contents($path),true,16,JSON_THROW_ON_ERROR)['edge']['candidateBeforeManifestSha256']??null)===$before,'backup_inventory');
+    }
+    $names=scandir($dir);
+    ensure_ok(is_array($names) && !array_diff($names,['.','..','backup.json'],array_keys($items)),'backup_unknown');
+    return ['from'=>$from,'to'=>$to,'items'=>$items];
+}
+function retire_backup(string $private, array $pointer): void {
+    $id=$pointer['id']; ensure_ok(hex_digest($id),'backup_identity');
+    $old=$private.'/backup-'.$id; $retired=$private.'/v31-retiring-'.$id;
+    if (file_exists($old) || is_link($old)) {
+        ensure_ok(!file_exists($retired) && !is_link($retired),'retirement_collision');
+        verified_backup($old,$pointer);
+        ensure_ok(rename($old,$retired),'retirement');
+    }
+    if (!file_exists($retired) && !is_link($retired)) return;
+    $stat=lstat($retired);
+    ensure_ok(realpath($retired)===$retired && is_dir($retired) && $stat['dev']===$pointer['device'] &&
+        $stat['ino']===$pointer['inode'],'retirement_identity');
+    if (is_file($retired.'/backup.json') || is_link($retired.'/backup.json')) {
+        $verified=verified_backup($retired,$pointer,true);
+        foreach ($verified['items'] as $item=>[$size,$hash]) {
+            $path=$retired.'/'.$item;
+            if (!file_exists($path) && !is_link($path)) continue;
+            clearstatcache(true,$path);
+            ensure_ok(!is_link($path) && is_file($path) && lstat($path)['nlink']===1 &&
+                filesize($path)===$size && hash_file('sha256',$path)===$hash,'retirement_identity');
+            ensure_ok(unlink($path),'retirement');
+        }
+        ensure_ok(scandir($retired)===['.','..','backup.json'] &&
+            backup_pointer($retired,$id)===$pointer && unlink($retired.'/backup.json'),'retirement');
+    }
+    ensure_ok(scandir($retired)===['.','..'] && rmdir($retired),'retirement');
+}
+function finalize_backup(string $private, string $root, string $body, string $hash): array {
+    $input=json_decode($body,true,8,JSON_THROW_ON_ERROR);
+    $s=rotation_state($private);
+    ensure_ok(in_array($s['phase']??null,['awaiting','retiring','finalized'],true) &&
+        $s['archive']===$hash && $s['keep']['id']===($input['backup']??null) &&
+        $s['marker']===($input['marker']??null) && hash_file('sha256',$root.'/weekly-release.json')===$s['marker'],'finalize_identity');
+    $adopt=$input['previousBackup']??null;
+    ensure_ok($adopt===null || (hex_digest($adopt) && $adopt!==$s['keep']['id']),'prior_identity');
+    $keep=verified_backup($private.'/backup-'.$s['keep']['id'],$s['keep'],false,$root);
+    ensure_ok($keep['to']===$s['marker'],'backup_identity');
+    if ($adopt!==null && !isset($s['prior'])) {
+        ensure_ok($s['phase']==='awaiting' && $s['legacy'],'prior_unmanaged');
+        $s['prior']=backup_pointer($private.'/backup-'.$adopt,$adopt);
+    }
+    ensure_ok($adopt===null || $adopt===($s['prior']['id']??null),'prior_identity');
+    if ($s['phase']==='awaiting' && $s['prior']!==null) {
+        $old=$private.'/backup-'.$s['prior']['id'];
+        $prior=verified_backup($old,$s['prior']);
+        ensure_ok($prior['to']===$keep['from'] && !file_exists($private.'/v31-retiring-'.$s['prior']['id']) &&
+            !is_link($private.'/v31-retiring-'.$s['prior']['id']),'backup_lineage');
+        $s['phase']='retiring'; save_rotation($private,$s);
+    }
+    if ($s['phase']==='retiring') retire_backup($private,$s['prior']);
+    if ($s['phase']!=='finalized') {
+        $s['phase']='finalized'; save_rotation($private,$s);
+    }
+    return ['finalized'=>true,'backup'=>$s['keep']['id'],'retired'=>$s['prior']['id']??null,'marker'=>$s['marker']];
+}
+function publish_zip(string $zip, string $private, string $root, string $body, string $epoch, string $archive): array {
+    $rotation=rotation_state($private);
+    ensure_ok($rotation===null || in_array($rotation['phase'],['restored','finalized'],true),'awaiting_finalize');
     $previous=previous_release($root,$body);
+    ensure_ok($rotation===null || $rotation['marker']===$previous['weekly-release.json'][2],'rotation_live');
     $z=new ZipArchive();
     ensure_ok(filesize($zip)<=16*BLOCK && $z->open($zip,ZipArchive::RDONLY)===true,'zip');
     $rows=[]; $stage=[]; $total=0;
@@ -279,9 +457,9 @@ function publish_zip(string $zip, string $private, string $root, string $body, s
             $rows[$name]=[$name,$size,null];
         }
         // Count each parent as new, even when several files share a directory.
-        $entries=count($rows)+count($previous)+4;
+        $entries=count($rows)+count($previous)+8;
         foreach ($rows as [$name]) $entries+=substr_count($name,'/');
-        space_for($private,$total+array_sum(array_column($previous,1))+2*BLOCK,$entries);
+        space_for($private,$total+array_sum(array_column($previous,1))+2*BLOCK+6*($rows['weekly-release.json'][1]??0),$entries);
         for ($i=0;$i<$z->numFiles;$i++) {
             $stat=$z->statIndex($i); $name=$stat['name']; $size=$stat['size'];
             $data=$z->getFromIndex($i,$size+1);
@@ -309,6 +487,8 @@ function publish_zip(string $zip, string $private, string $root, string $body, s
             }
             ensure_ok(realpath($parent)===$parent && rename($stage[$name],$dest),'replace');
         }
+        save_rotation($private,['phase'=>'awaiting','keep'=>backup_pointer($private.'/backup-'.$backup,$backup),
+            'prior'=>$rotation['keep']??null,'legacy'=>$rotation===null,'archive'=>$archive,'marker'=>$rows['weekly-release.json'][2]]);
         ensure_ok(unlink($pending),'pending_cleanup');
         return [count($rows),$backup];
     } finally {
@@ -319,7 +499,10 @@ function publish_zip(string $zip, string $private, string $root, string $body, s
 
 $root=realpath(__DIR__);
 $endpoint='/weekly-release-intake-v3.php';
-if (!weekly_aliyun_https($_SERVER) || !$root || basename($root)!=='public' ||
+$aliasHost=strtolower($_SERVER['HTTP_HOST']??'');
+$dedicated=in_array($aliasHost,['__ALIYUN_HOST__','__ALIYUN_HOST__:443'],true) &&
+    ($_SERVER['HTTP_X_FORWARDED_PROTO']??null)==='https';
+if ((!weekly_aliyun_https($_SERVER) && !$dedicated) || !$root || basename($root)!=='public' ||
     realpath($_SERVER['DOCUMENT_ROOT']??'')!==$root || is_link(__FILE__) ||
     realpath(__FILE__)!==$root.$endpoint ||
     ($_SERVER['SCRIPT_NAME']??'')!==$endpoint || !empty($_SERVER['PATH_INFO']) ||
@@ -334,7 +517,7 @@ $hash=$_SERVER['HTTP_X_WEEKLY_HASH']??'';
 $index=$_SERVER['HTTP_X_WEEKLY_INDEX']??'';
 $sig=base64_decode($_SERVER['HTTP_X_WEEKLY_PROOF']??'',true);
 $body=file_get_contents('php://input',false,null,0,BLOCK+1);
-if (!is_string($body) || strlen($body)>BLOCK || !in_array($op,['inspect','chunk','publish'],true)
+if (!is_string($body) || strlen($body)>BLOCK || !in_array($op,['inspect','preflight','chunk','publish','finalize'],true)
     || !preg_match('/^[0-9]{10}$/D',$id) || (int)$id<time()-900 || (int)$id>time()+30
     || !preg_match('/^[a-f0-9]{64}$/D',$hash) || !preg_match('/^(?:[0-9]|1[0-5])$/D',$index)
     || (($op==='inspect')!==($body==='')) || !$sig ||
@@ -344,22 +527,64 @@ $private=dirname($root).'/.weekly-direct';
 $state=$private.'/v3-state';
 $ready=static fn()=>!file_exists($root.'/weekly-release-intake-v2.php') && !is_link($root.'/weekly-release-intake-v2.php')
     && !file_exists($private.'/v3-pending') && !is_link($private.'/v3-pending');
-if ($op==='inspect') {
+if ($op==='inspect' || $op==='preflight') {
     $storage=function_exists('disk_free_space')?'filesystem':'host-quota';
-    try { space_for($private,BLOCK); } catch (Throwable $e) { $storage='unavailable'; }
-    $clean=false;
-    $active=null;
+    $clean=false; $active=null; $rotation=null; $quota=null; $blockers=[];
+    $marker=is_file($root.'/weekly-release.json') ? hash_file('sha256',$root.'/weekly-release.json') : null;
     try {
         $clean=staging_clean($private);
-        if ($clean) {
-            $old=read_upload_state($state);
-            $active=!$old[2] && $old[0]>=time()-900;
+        if (!$clean) $blockers[]='staging';
+        $old=read_upload_state($state);
+        $active=!$old[2] && $old[0]>=time()-900;
+        if ($active) $blockers[]='active_upload';
+        if (!$ready()) $blockers[]='pending_or_v2_writer';
+        $rotation=rotation_state($private);
+        if ($rotation!==null && $rotation['marker']!==$marker) $blockers[]='rotation_live';
+        if (in_array($rotation['phase']??null,['awaiting','retiring'],true)) $blockers[]='awaiting_finalize';
+        if ($op==='preflight') {
+            $lockfile=$private.'/lock';
+            if (file_exists($lockfile) || is_link($lockfile)) {
+                ensure_ok(!is_link($lockfile) && is_file($lockfile),'busy');
+                $readlock=fopen($lockfile,'rb');
+                ensure_ok($readlock && flock($readlock,LOCK_SH|LOCK_NB),'busy');
+            }
+            $previous=previous_release($root,$body);
+            foreach ($previous as [$name,$size,$h]) {
+                $path=destination($root,$name);
+                ensure_ok(is_file($path) && filesize($path)===$size && hash_file('sha256',$path)===$h,'previous_bytes');
+            }
+            $input=json_decode($body,true,8,JSON_THROW_ON_ERROR);
+            $adopt=$input['previousBackup']??null;
+            if ($adopt!==null) ensure_ok(hex_digest($adopt) && ($rotation===null ||
+                ($rotation['keep']['id']??null)===$adopt),'prior_unmanaged');
+            $prior=$rotation['keep']??null;
+            if ($prior===null && $adopt!==null) $prior=backup_pointer($private.'/backup-'.$adopt,$adopt);
+            if ($prior!==null) {
+                $verified=verified_backup($private.'/backup-'.$prior['id'],$prior);
+                ensure_ok($verified['to']===$marker,'backup_lineage');
+            }
+            $plan=$input['plan'];
+            foreach (['zip'=>16*BLOCK,'expanded'=>32*BLOCK,'files'=>1500,'parents'=>6000,'markerBytes'=>8*BLOCK] as $key=>$max) {
+                ensure_ok(is_int($plan[$key]??null) && $plan[$key]>=($key==='parents'?0:1) && $plan[$key]<=$max,'plan');
+            }
+            $entries=$plan['files']+$plan['parents']+count($previous)+12;
+            $bytes=$plan['zip']+$plan['expanded']+array_sum(array_column($previous,1))+2*BLOCK+6*$plan['markerBytes'];
+            $quota=quota_report($private,$bytes,$entries);
+        } else {
+            $quota=quota_report($private,BLOCK,1);
         }
-    } catch (Throwable $e) { $clean=false; }
-    reply(200,['protocol'=>'weekly-direct-v3','zip'=>class_exists('ZipArchive'),'storage'=>$storage,
-        'uploadActive'=>$active,'stagingClean'=>$clean,
-        'ready'=>$ready() && $storage!=='unavailable' && $clean && $active===false,
-        'current'=>is_file($root.'/weekly-release.json')?hash_file('sha256',$root.'/weekly-release.json'):null]);
+        if (!$quota['fits']) { $storage='unavailable'; $blockers[]='space'; }
+    } catch (Throwable $e) {
+        $storage='unavailable'; $blockers[]=get_class($e)===RuntimeException::class?$e->getMessage():'unavailable';
+    }
+    $rootStat=lstat($root);
+    $report=['protocol'=>'weekly-direct-v3','zip'=>class_exists('ZipArchive'),'storage'=>$storage,
+        'rootIdentity'=>hash('sha256',$root.'|'.$rootStat['dev'].'|'.$rootStat['ino']),
+        'uploadActive'=>$active,'stagingClean'=>$clean,'ready'=>!$blockers,'current'=>$marker,'blockers'=>$blockers,
+        'rotation'=>$rotation['phase']??'legacy','backup'=>$rotation['keep']['id']??null,
+        'previousBackup'=>$rotation['prior']['id']??null,'archive'=>$rotation['archive']??null];
+    if ($op==='preflight') { $report['quota']=$quota; $report['requestedArchive']=$hash; }
+    reply(200,$report);
 }
 umask(0077);
 try {
@@ -370,6 +595,13 @@ try {
     ensure_ok($ready(),'writer_unavailable');
     $zip=$private.'/v3-payload.zip';
     $old=read_upload_state($state);
+    if ($op==='finalize') {
+        ensure_ok($old[2] && $old[1]===$hash && !file_exists($zip) && !is_link($zip) &&
+            staging_clean($private),'finalize_busy');
+        reply(200,finalize_backup($private,$root,$body,$hash));
+    }
+    $rotation=rotation_state($private);
+    ensure_ok(!in_array($rotation['phase']??null,['awaiting','retiring'],true),'awaiting_finalize');
     $save=static function(bool $done) use ($state,$id,$hash): void {
         $raw=json_encode([(int)$id,$hash,$done]);
         ensure_ok(file_put_contents($state.'.tmp',$raw)===strlen($raw) && rename($state.'.tmp',$state),'state');
@@ -399,7 +631,7 @@ try {
     }
     try {
         ensure_ok(hash_file('sha256',$zip)===$hash,'digest');
-        [$count,$backup]=publish_zip($zip,$private,$root,$body,$id);
+        [$count,$backup]=publish_zip($zip,$private,$root,$body,$id,$hash);
     } finally {
         $cleaned=unlink($zip);
         $save(true);

@@ -3,8 +3,6 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
-from hashlib import sha256
-from html.parser import HTMLParser
 import http.client
 import io
 import json
@@ -16,135 +14,18 @@ import socket
 import subprocess
 import tempfile
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-BASE = Path(__file__).resolve().parent
+from weekly_payload import (BASE, BLOCK, SCRIPT_SUFFIX, STATIC, STYLE_ASSET, V2_ASSET,
+                            canonical, check_rows, digest, require, validate_candidate)
+
 HOSTS = ('frontend-weekly.com','www.frontend-weekly.com')
+ALIYUN_HOST = 'aliyun-origin.frontend-weekly.com'
+ALIYUN_IP = '60.205.35.244'
 KEY = BASE.parents[1]/'.local-secrets/weekly-production-signing-v2.pem'
-BLOCK = 1048576
 PROTOCOL = 'weekly-direct-v3'
 ENDPOINT = '/weekly-release-intake-v3.php'
-# This same expression is embedded in the rendered PHP receiver.
-STATIC = (r'(?:(?:index|404|archive|tools|program)\.html|'
-          r'[0-9]{4}/(?:index|phase-[1-9][0-9]*|[0-9]{4}-[0-9]{2}-[0-9]{2})\.html|'
-          r'(?:sitemap|rss)\.xml|(?:robots|llms|noto-serif-sc-license)\.txt|favicon\.svg|weekly-release\.json|'
-          r'img/bing/[0-9]{8}\.(?:jpe?g|webp|png)|'
-          r'_astro/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\.(?:css|js|woff2)|'
-          r'pagefind/[0-9a-f]{16}/(?:pagefind(?:-(?:worker|highlight))?\.js|'
-          r'pagefind-(?:component-ui|ui|modular-ui)\.(?:js|css)|'
-          r'pagefind-entry\.json|pagefind\.[A-Za-z0-9_-]+\.pf_meta|wasm\.[A-Za-z0-9_-]+\.pagefind|'
-          r'fragment/[A-Za-z0-9_-]+\.pf_fragment|index/[A-Za-z0-9_-]+\.pf_index))')
-V2_ASSET = r'(?:hashmap\.json|assets/(?:chunks/)?[A-Za-z0-9_@-]+(?:\.[A-Za-z0-9_@-]+)*\.(?:js|css|woff2))'
-SCRIPT_SUFFIX = r'\.(?:php[0-9]*|phtml|phar|cgi|pl|shtml|asp|py)\.'
-STYLE_ASSET = r'\burl\(\s*(["\x27]?)/(_astro/[^"\x27()\s?#]+)(?:[?#][^"\x27()\s]*)?\1\s*\)'
-
-
-def require(ok, why):
-    if not ok:
-        raise ValueError(why)
-
-
-def digest(data):
-    return sha256(data).hexdigest()
-
-
-def check_rows(rows, *, legacy=False):
-    require(isinstance(rows,list) and 0<len(rows)<=1500,'file count')
-    last=''
-    total=0
-    for name,size,h in rows:
-        require(last<name and len(name)<=240 and not re.search(SCRIPT_SUFFIX,name,re.I)
-                and (re.fullmatch(STATIC,name) or (legacy and re.fullmatch(V2_ASSET,name))), 'inventory path: '+name)
-        require(type(size) is int and 0<size<=8*BLOCK and re.fullmatch('[0-9a-f]{64}',h),'inventory row: '+name)
-        last=name
-        total+=size
-    require(total<=32*BLOCK,'expanded size')
-
-
-def canonical(value):
-    return json.dumps(value,ensure_ascii=False,separators=(',',':')).encode()
-
-
-def subset_font(name):
-    return name.startswith('_astro/serif.') and name.endswith('.woff2')
-
-
-class PageLinks(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.assets=set()
-        self.links=set()
-        self.in_style=False
-
-    def handle_starttag(self,tag,attrs):
-        if tag=='style': self.in_style=True
-        for attr,value in attrs:
-            if value and attr in ('src','href'):
-                path=re.split('[?#]',value,maxsplit=1)[0]
-                if path.startswith(('/pagefind/','/_astro/')):
-                    self.assets.add(path[1:])
-                if tag=='a' and attr=='href':
-                    self.links.add(path)
-
-    def handle_endtag(self,tag):
-        if tag=='style': self.in_style=False
-
-    def handle_data(self,data):
-        if self.in_style:
-            css=re.sub(r'/\*.*?\*/','',data,flags=re.S)
-            self.assets.update(ref[2] for ref in re.finditer(STYLE_ASSET,css,re.I))
-
-
-def validate_candidate(rows,read):
-    check_rows(rows)
-    hashes={name:h for name,_,h in rows}
-    release=json.loads(read('weekly-release.json'))
-    issue=release['issue']
-    require(re.fullmatch(r'[0-9]{4}/phase-[1-9][0-9]*',issue),'issue')
-    edge=release['edge']
-    require(edge['origin']=='https://static.frontend-weekly.com' and re.fullmatch('[a-f0-9]{40}',release['commit'])
-            and all(re.fullmatch('[a-f0-9]{64}',edge[n]) for n in ('build','inventorySha256')),'release')
-    before=[r for r in rows if r[0]!='weekly-release.json']
-    require(digest(canonical(before))==edge['candidateBeforeManifestSha256'],'candidate inventory')
-    require(len(canonical({'marker':hashes['weekly-release.json'],'rows':before}))<=BLOCK,'next inventory too large')
-    cover=[n for n in hashes if n.startswith('img/')]
-    require(len(cover)==1 and edge['image']==f"{edge['origin']}/media/{hashes[cover[0]]}/{cover[0]}",'cover')
-    page=issue+'.html'
-    require(release['files']=={n:hashes[n] for n in ['index.html',page,cover[0]]},'pinned files')
-    history=json.loads((BASE/'legacy-phase4-baseline.json').read_bytes())
-    pages={n for n,_,_ in history['entries'] if n.endswith('.html')}
-    years={n[:4]+'/index.html' for n in hashes if re.match('[0-9]{4}/',n)}
-    require((pages|years|{'archive.html','rss.xml','sitemap.xml','robots.txt','llms.txt','favicon.svg'})<=hashes.keys(),
-            'missing required content')
-    for name in hashes:
-        if subset_font(name):
-            require(name==f'_astro/serif.{hashes[name][:16]}.woff2','font digest: '+name)
-            data=read(name)
-            require(len(data)>48 and data[:4]==b'wOF2' and int.from_bytes(data[8:12],'big')==len(data)
-                    and data[12:14]!=b'\x00\x00' and data[14:16]==b'\x00\x00','font header: '+name)
-        if not name.endswith('.html'):
-            continue
-        html=read(name).decode()
-        links=PageLinks()
-        links.feed(html)
-        require('</html>' in html.lower() and links.assets<=hashes.keys(),'page dependencies: '+name)
-        if any(subset_font(asset) for asset in links.assets):
-            require('noto-serif-sc-license.txt' in hashes,'font license: '+name)
-        if name=='index.html':
-            require('/'+page in links.links,'navigation')
-    search=[(n.split('/',2),size,h) for n,size,h in rows if n.startswith('pagefind/')]
-    relative=[[parts[2],size,h] for parts,size,h in search]
-    version=digest(canonical(relative))[:16]
-    require({parts[1] for parts,_,_ in search}=={version},'search version')
-    index={r[0] for r in relative}
-    require({'pagefind.js','pagefind-entry.json'}<=index and any(n.startswith('fragment/') for n in index)
-            and any(n.startswith('index/') for n in index),'search index')
-    entry=json.loads(read(f'pagefind/{version}/pagefind-entry.json'))
-    require(isinstance(entry['version'],str) and entry['languages'],'search entry')
-    for lang in entry['languages'].values():
-        require(lang['page_count']>0 and f"pagefind.{lang['hash']}.pf_meta" in index
-                and f"wasm.{lang.get('wasm') or 'unknown'}.pagefind" in index,'search language')
 
 
 def restore_local(backup):
@@ -160,6 +41,13 @@ def restore_local(backup):
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         pending=private/'v3-pending'
         require(not pending.exists() or pending.read_text()==backup_id,'another release is pending')
+        rotation=private/'v31-rotation.json'
+        state=None
+        if rotation.exists() or rotation.is_symlink():
+            require(rotation.is_file() and not rotation.is_symlink() and rotation.stat().st_size<=4096,'rotation journal')
+            state=json.loads(rotation.read_bytes())
+            require(isinstance(state,dict) and state.get('phase') in ('awaiting','retiring','finalized','restored') and
+                    re.fullmatch('[0-9a-f]{64}',state.get('marker','')),'rotation journal')
         manifest=json.loads((backup/'backup.json').read_bytes())
         before,after=manifest['previous'],manifest['candidate']
         check_rows(before,legacy=True)
@@ -229,6 +117,13 @@ def restore_local(backup):
         install('weekly-release.json')
         for name,h in old.items():
             require(digest((root/name).read_bytes())==h,'restore verification: '+name)
+        if state and (state['marker']!=old['weekly-release.json'] or state['phase'] not in ('finalized','restored')):
+            # A restored backup now also owns withdrawn files. Never nominate it for automatic removal.
+            with tempfile.NamedTemporaryFile(dir=private,delete=False) as tmp:
+                tmp.write(canonical({'phase':'restored','marker':old['weekly-release.json'],'keep':None,'prior':None}))
+                journal=Path(tmp.name)
+            try: os.replace(journal,rotation)
+            finally: journal.unlink(missing_ok=True)
         pending.unlink()
         return {'restored':old['weekly-release.json'],'files':len(old),'backup':backup_id}
 
@@ -244,6 +139,8 @@ def render(folder, key=KEY):
                         '__HISTORY__':canonical(history).decode()}.items():
         require(template.count(token)==1,token)
         template=template.replace(token,value)
+    require(template.count('__ALIYUN_HOST__')==2,'dedicated host template')
+    template=template.replace('__ALIYUN_HOST__',ALIYUN_HOST)
     code=(BASE/'aliyun-ingress.php').read_text()+'\n'+template
     folder.mkdir(mode=0o700)
     path = folder/ENDPOINT[1:]
@@ -284,11 +181,32 @@ def headers(key,op,epoch,h,index,data):
     return {'X-Weekly-'+k:v for k,v in fields.items()}
 
 
-def connection(host,origin):
+def origin_hosts():
+    host=os.environ.get('WEEKLY_ALIYUN_HOST') or None
+    require(host in (None,ALIYUN_HOST),'unapproved Aliyun maintenance hostname')
+    return (host,) if host else HOSTS
+
+
+def connection(host,origin=True):
+    # The legacy boolean remains accepted. DNS never decides the destination of an Aliyun request.
+    require(host in (*HOSTS,ALIYUN_HOST),'unapproved Aliyun hostname')
     c=http.client.HTTPSConnection(host,timeout=60)
-    if origin:
-        c._create_connection=lambda *a,**k:socket.create_connection(('60.205.35.244',443),20)
+    c._create_connection=lambda *a,**k:socket.create_connection((ALIYUN_IP,443),20)
     return c
+
+
+def origin_fetch(name,host=None):
+    host=origin_hosts()[0] if host is None else host
+    c=connection(host)
+    try:
+        c.request('GET','/'+quote(name),headers={'Cache-Control':'no-cache'})
+        r=c.getresponse()
+        if r.status in (408,429,500,502,503,504):
+            raise OSError('transient HTTP '+str(r.status))
+        if r.status==200:
+            verify_type(name,r.getheader('Content-Type','').split(';')[0].strip())
+        return r.status,r.read(),unquote(r.getheader('Location',''))
+    finally: c.close()
 
 
 def post(host,origin,op,epoch,h,index=0,data=b'',invalid=False):
@@ -311,7 +229,7 @@ def post(host,origin,op,epoch,h,index=0,data=b'',invalid=False):
 
 def inspect(origin):
     results=[]
-    for host in HOSTS:
+    for host in origin_hosts():
         epoch=int(time.time())
         post(host,origin,'inspect',epoch,'0'*64,invalid=True)
         result=post(host,origin,'inspect',epoch,'0'*64)
@@ -323,7 +241,7 @@ def inspect(origin):
                     '接收器未确认上传窗口及暂存目录状态')
         print(host,result,flush=True)
         results.append(result)
-    require(results[0]==results[1],'different public roots')
+    require(all(r==results[0] for r in results),'different Aliyun roots')
     return results[0]
 
 
@@ -350,23 +268,79 @@ def archive_candidate(source):
         return len(rows),digest(z.read('weekly-release.json'))
 
 
-def publish(path,expected,origin,previous):
-    require(0<path.stat().st_size<=16*BLOCK,'archive size')
-    data=path.read_bytes()
-    require(digest(data)==expected,'pinned archive mismatch')
-    count,marker=archive_candidate(io.BytesIO(data))
+def pinned_payload(path,expected):
+    with path.open('rb') as source:
+        data=source.read(16*BLOCK+1)
+    require(0<len(data)<=16*BLOCK and digest(data)==expected,'pinned archive mismatch')
+    return data
+
+
+def preflight(path,expected,origin,previous,*,previous_backup=None):
+    """Read-only signed estimate for this archive; call before advancing publication refs."""
+    archive=pinned_payload(path,expected)
+    count,marker=archive_candidate(io.BytesIO(archive))
     old,body=previous_inventory(previous)
-    live=inspect(origin)
-    require(live['current']==old,'previous inventory is not live')
-    require(live.get('ready') is True,'receiver is not ready for writes')
+    require(old!=marker,'candidate already live')
+    with ZipFile(io.BytesIO(archive)) as z:
+        if 'issueSequence' in json.loads(z.read('weekly-release.json')):
+            old_pages={n for n,_,_ in json.loads(body) if n.endswith('.html')}
+            require('2026/phase-5.html' in old_pages,'missing previously published phase-5')
+            require(old_pages<=set(z.namelist()),'candidate omits previously published pages')
+        plan={'zip':len(archive),'expanded':sum(i.file_size for i in z.infolist()),'files':count,
+              'parents':sum(n.count('/') for n in z.namelist()),'markerBytes':z.getinfo('weekly-release.json').file_size}
+    require(previous_backup is None or (isinstance(previous_backup,str) and re.fullmatch('[0-9a-f]{64}',previous_backup)),
+            'invalid previous backup receipt')
+    data=canonical({'marker':old,'rows':json.loads(body),'plan':plan,'previousBackup':previous_backup})
+    require(len(data)<=BLOCK,'preflight inventory too large')
+    reports=[]
+    for host in origin_hosts():
+        report=post(host,origin,'preflight',int(time.time()),expected,data=data)
+        require(report.get('protocol')==PROTOCOL and report.get('requestedArchive')==expected and
+                report.get('current')==old,'preflight identity')
+        print(host,json.dumps(report,ensure_ascii=False),flush=True)
+        quota=report.get('quota') or {}
+        require(report.get('ready') is True and report.get('zip') is True and quota.get('fits') is True and
+                report.get('stagingClean') is True and report.get('uploadActive') is False,
+                'Aliyun preflight blocked: '+str(report.get('blockers')))
+        identity=report.get('rootIdentity')
+        require(isinstance(identity,str) and re.fullmatch('[0-9a-f]{64}',identity) and
+                all(r['rootIdentity']==identity and r['backup']==report['backup'] for r in reports),'different Aliyun roots')
+        reports.append(report)
+    return {**reports[-1],'candidateMarker':marker,'files':count}
+
+
+def finalize(path,expected,origin,receipt,*,previous_backup=None):
+    """Caller authorizes retirement only after the required public-domain checks pass."""
+    archive=pinned_payload(path,expected)
+    count,marker=archive_candidate(io.BytesIO(archive))
+    backup=receipt.get('backup')
+    require(receipt.get('published') is True and receipt.get('cleaned') is True and receipt.get('removed')==0
+            and receipt.get('files')==count and receipt.get('sha256')==expected and
+            isinstance(backup,str) and re.fullmatch('[0-9a-f]{64}',backup),'publication receipt')
+    require(previous_backup is None or (isinstance(previous_backup,str) and previous_backup!=backup and
+            re.fullmatch('[0-9a-f]{64}',previous_backup)),'invalid previous backup receipt')
+    verify(io.BytesIO(archive),origin,True)
+    data=canonical({'backup':backup,'marker':marker,'previousBackup':previous_backup})
+    result=post(origin_hosts()[0],origin,'finalize',int(time.time()),expected,data=data)
+    require(result.get('finalized') is True and result.get('backup')==backup and result.get('marker')==marker and
+            (previous_backup is None or result.get('retired')==previous_backup),'finalize receipt')
+    return result
+
+
+def publish(path,expected,origin,previous):
+    plan=preflight(path,expected,origin,previous)
+    data=pinned_payload(path,expected)
+    count,marker=plan['files'],plan['candidateMarker']
+    old,body=previous_inventory(previous)
+    require(old==plan['current'],'previous inventory changed after preflight')
     body=canonical({'marker':old,'rows':json.loads(body)})
     require(len(body)<=BLOCK,'previous inventory envelope too large')
     epoch=int(time.time())
     for i,start in enumerate(range(0,len(data),BLOCK)):
-        result=post(HOSTS[0],origin,'chunk',epoch,expected,i,data[start:start+BLOCK])
+        result=post(origin_hosts()[0],origin,'chunk',epoch,expected,i,data[start:start+BLOCK])
         require(result=={'chunk':i},'chunk not confirmed')
         print('chunk',i+1,flush=True)
-    result=post(HOSTS[0],origin,'publish',epoch,expected,data=body)
+    result=post(origin_hosts()[0],origin,'publish',epoch,expected,data=body)
     print(json.dumps(result),flush=True)
     backup=digest((old+marker+str(epoch)).encode())
     require(result=={'published':True,'files':count,'sha256':expected,'cleaned':True,
@@ -415,7 +389,7 @@ def verify(path,origin,full):
             finally:
                 c.close()
         with ThreadPoolExecutor(max_workers=6) as pool:
-            tasks={h:[pool.submit(batch,h,names[i::3]) for i in range(3)] for h in HOSTS}
+            tasks={h:[pool.submit(batch,h,names[i::3]) for i in range(3)] for h in origin_hosts()}
             for host, jobs in tasks.items():
                 for job in jobs: job.result()
                 print(host,len(names),'matches',flush=True)
@@ -436,6 +410,16 @@ if __name__=='__main__':
     send.add_argument('archive',type=Path)
     send.add_argument('sha256')
     send.add_argument('--previous',type=Path,required=True)
+    plan=actions.add_parser('preflight')
+    plan.add_argument('archive',type=Path)
+    plan.add_argument('sha256')
+    plan.add_argument('--previous',type=Path,required=True)
+    plan.add_argument('--previous-backup')
+    done=actions.add_parser('finalize')
+    done.add_argument('archive',type=Path)
+    done.add_argument('sha256')
+    done.add_argument('--receipt',type=Path,required=True)
+    done.add_argument('--previous-backup')
     check=actions.add_parser('verify')
     check.add_argument('archive',type=Path)
     check.add_argument('--full',action='store_true')
@@ -445,4 +429,7 @@ if __name__=='__main__':
     if a.action=='inspect': inspect(a.origin)
     if a.action=='restore-local': print(json.dumps(restore_local(a.backup)))
     if a.action=='publish': publish(a.archive,a.sha256,a.origin,a.previous)
+    if a.action=='preflight': preflight(a.archive,a.sha256,a.origin,a.previous,previous_backup=a.previous_backup)
+    if a.action=='finalize':
+        print(json.dumps(finalize(a.archive,a.sha256,a.origin,json.loads(a.receipt.read_bytes()),previous_backup=a.previous_backup)))
     if a.action=='verify': verify(a.archive,a.origin,a.full)

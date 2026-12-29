@@ -11,15 +11,17 @@ const { source } = JSON.parse(readFileSync('docs/astro-migration-baseline.json')
 const receipt = JSON.parse(readFileSync('dist/weekly-edge.json'))
 const { edge, aliyun } = split('dist', receipt.commit, source.mediaOrigin)
 const archive = process.env.WEEKLY_PREVIOUS_ARCHIVE || '.weekly-local/' + source.releaseCommit + '/release.zip'
-const versions = { legacy: archivedSite(archive, true), astro: aliyun }
+const current = process.argv.includes('--current')
+const versions = current ? { astro: aliyun } : { legacy: archivedSite(archive, true), astro: aliyun }
+const viewports = current ? [[390, 1], [390, 2], [390, 3], [1440, 1], [1440, 2]] : [[390, 1], [1440, 1]]
 const pages = ['index.html', '2026/phase-6.html', 'program.html', 'tools.html', 'archive.html']
 const browser = await openChrome()
-const data = { browser: browser.version(), legacy: source.releaseCommit, build: receipt.build, runs: 3, samples: [] }
+const data = { browser: browser.version(), legacy: current ? undefined : source.releaseCommit, build: receipt.build, runs: 3, samples: [] }
 
-async function measure(site, name, width) {
+async function measure(site, name, width, deviceScaleFactor) {
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 844 : 900 },
-    serviceWorkers: 'block', deviceScaleFactor: 1, colorScheme: 'light',
+    serviceWorkers: 'block', deviceScaleFactor, colorScheme: 'light',
   })
   try {
     const page = await context.newPage()
@@ -61,6 +63,15 @@ async function measure(site, name, width) {
       const nav = performance.getEntriesByType('navigation')[0]
       return { ...window.lab, loadMs: nav.loadEventEnd, fcpMs: performance.getEntriesByName('first-contentful-paint')[0]?.startTime }
     }) }
+    if (current && await page.locator('.cover-image').count()) {
+      const cover = await page.locator('.cover-image').evaluate(async img => {
+        await img.decode()
+        return { path: new URL(img.currentSrc).pathname.slice(1), rendered: img.clientWidth }
+      })
+      result.coverKiB = edge.get(decodeURIComponent(cover.path)).length / 1024
+      result.coverWidth = cover.rendered
+      result.coverPath = cover.path
+    }
     assert.deepEqual([...missing], [], '缺少首屏资源 ' + [...missing].join(','))
     assert(result.lcpMs > 0 && result.fcpMs > 0)
     // Include the time from keyboard input to one painted frame of the search UI.
@@ -77,22 +88,22 @@ async function measure(site, name, width) {
 }
 
 try {
-  for (const width of [390, 1440]) {
-    for (const name of pages) {
+  for (const [width, dpr] of viewports) {
+    for (const name of dpr === 1 ? pages : pages.slice(0, 2)) {
       for (const [version, files] of Object.entries(versions)) {
         if (!files.has(name)) continue
         const samples = []
-        for (let i = 0; i < data.runs; i++) samples.push(await measure(files, name, width))
-        const median = Object.fromEntries(Object.keys(samples[0]).map(key => [
+        for (let i = 0; i < data.runs; i++) samples.push(await measure(files, name, width, dpr))
+        const median = Object.fromEntries(Object.keys(samples[0]).filter(key => typeof samples[0][key] === 'number').map(key => [
           key, +samples.map(r => r[key]).sort((a, b) => a - b)[1].toFixed(3),
         ]))
-        data.samples.push({ width, name, version, median, samples })
-        console.log(width, name, version, JSON.stringify(median))
+        data.samples.push({ width, dpr, name, version, median, samples })
+        console.log(width, dpr, name, version, JSON.stringify(median))
       }
     }
   }
   mkdirSync('.weekly-review', { recursive: true })
-  writeFileSync('.weekly-review/performance.json', JSON.stringify(data, null, 2) + '\n')
+  writeFileSync(current ? '.weekly-review/performance-current.json' : '.weekly-review/performance.json', JSON.stringify(data, null, 2) + '\n')
 } finally {
   await browser.close()
 }

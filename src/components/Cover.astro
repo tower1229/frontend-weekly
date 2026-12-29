@@ -1,21 +1,28 @@
 ---
 import Icon from './Icon.astro';
+import { coverSources } from '../lib/media';
 import type { Issue } from '../lib/types';
 
 interface Props {
   cover: NonNullable<Issue['cover']>;
+  home?: boolean;
 }
 
-const { cover } = Astro.props;
+const { cover, home } = Astro.props;
+const narrow = '(max-width: 380px) calc(100vw - 30px), (max-width: 760px) calc(100vw - 40px)';
+const sizes = home
+  ? narrow + ', (max-width: 900px) calc(50vw - 48px), (max-width: 1110px) calc(54vw - 51px), min(56vw - 76px, 680px)'
+  : narrow + ', (max-width: 970px) calc(100vw - 64px), min(100vw - 136px, 1050px)';
+const image = { src: cover.src, srcset: coverSources(cover), sizes, alt: cover.alt, width: cover.width, height: cover.height };
 ---
 
 <figure class="issue-cover">
   {cover.href ? (
     <a class="photo-link cover-source" href={cover.href} aria-label={cover.alt ? undefined : '封面来源'}>
-      <img class="cover-image" src={cover.src} alt={cover.alt} width={cover.width} height={cover.height} fetchpriority="high" />
+      <img class="cover-image" {...image} fetchpriority="high" />
     </a>
   ) : (
-    <img class="cover-image" src={cover.src} alt={cover.alt} width={cover.width} height={cover.height} fetchpriority="high" />
+    <img class="cover-image" {...image} fetchpriority="high" />
   )}
   {(cover.alt || cover.credit || cover.creditHtml || cover.href) && (
     <figcaption class="cover-caption">

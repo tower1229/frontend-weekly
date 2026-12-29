@@ -12,9 +12,10 @@ export function fontAudit(files) {
       const style = $('head style[data-weekly-serif]')
       assert.equal(style.length, 1, path)
       const rules = style.text().split('@font-face').slice(1)
-      for await (const { letters } of fontSelections($)) {
+      for await (const { letters, weight } of fontSelections($)) {
         const rule = rules.shift()
         assert.match(rule, /font-display:swap;/, path)
+        assert(rule.includes(`font-weight:${weight};`), path)
         const match = rule.match(/url\("\/(_astro\/serif\.([a-f0-9]{16})\.woff2)"\) format\("woff2"\);unicode-range:([^}]+)\}$/)
         assert(match, path)
         const [, name, hash, range] = match
@@ -26,7 +27,13 @@ export function fontAudit(files) {
         // U+FFFF terminates a format 4 cmap and isn't a rendered character.
         const font = create(bytes)
         assert.deepEqual(new Set(font.characterSet.filter(n => n !== 0xffff)), points, name)
-        assert.equal(font.variationAxes.wght.max, 900, name)
+        if (weight === '700') {
+          assert.equal(font.variationAxes.wght, undefined, name)
+          assert.equal(font['OS/2'].usWeightClass, 700, name)
+        } else {
+          assert.equal(font.variationAxes.wght?.min, 200, name)
+          assert.equal(font.variationAxes.wght.max, 900, name)
+        }
         used.add(name)
       }
       assert.equal(rules.length, 0, path)

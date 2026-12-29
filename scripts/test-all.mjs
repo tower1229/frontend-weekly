@@ -19,9 +19,9 @@ const browser = release || mode === '--browser'
 if (mode !== '--browser') {
   run(process.execPath, '--test', 'scripts/test-issue-content.mjs', 'scripts/check-issue.test.mjs',
     'scripts/weekly-inbox.test.mjs', 'scripts/submission-draft.test.mjs', 'scripts/submission-sync.test.mjs',
-    'scripts/search-index.test.mjs', 'scripts/pages-mirror.test.mjs',
+    'scripts/dependency-compat.test.mjs', 'scripts/search-index.test.mjs', 'scripts/pages-mirror.test.mjs',
     'scripts/test-site-boundaries.mjs', 'scripts/reader-fonts.test.mjs', 'scripts/workflows.test.mjs')
-  for (const name of ['monday', 'actions', 'publish']) python('scripts/test-weekly-' + name + '.py')
+  for (const name of ['monday', 'actions', 'illustrations', 'publish', 'targets', 'technical']) python('scripts/test-weekly-' + name + '.py')
   node('test-weekly-parallel')
 }
 node('build-weekly')
@@ -43,6 +43,7 @@ try {
     node('test-weekly-preview', '--static')
     node('weekly-smoke', '--local', 'dist')
     node('test-weekly-reader', 'dist')
+    node('test-weekly-search', 'dist', 'performance')
     const mirror = join(work, 'pages')
     node('pages-mirror', 'dist', mirror)
     execFileSync(process.execPath, ['--test', 'scripts/pages-mirror.test.mjs'], {
@@ -52,9 +53,12 @@ try {
   if (release) {
     const php = process.env.PHP_BIN || 'php'
     const previous = process.env.WEEKLY_PREVIOUS_ARCHIVE
+    const priorInventory = process.env.WEEKLY_PREVIOUS_INVENTORY
+    assert(!priorInventory || previous, '上期清单需要配套的上期 ZIP')
     run(php, 'deploy/aliyun/test-aliyun-ingress.php')
     if (!previous) console.warn('未指定 WEEKLY_PREVIOUS_ARCHIVE，旧包恢复只测模拟样本。')
-    python('deploy/aliyun/test-direct.py', zip, '--php', php, ...(previous ? ['--previous-archive', previous] : []))
+    python('deploy/aliyun/test-direct.py', zip, '--php', php, ...(previous ? ['--previous-archive', previous] : []),
+      ...(priorInventory ? ['--previous-inventory', priorInventory] : []))
   }
   console.log('离线回归通过 · ' + key + ' · ' + commit)
 } finally {

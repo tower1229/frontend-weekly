@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict'
-import { readFileSync, statSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { close, createIndex } from 'pagefind'
 import { sha } from './weekly-edge.mjs'
+
+const unusedAssets = [
+  'pagefind-component-ui.css', 'pagefind-component-ui.js',
+  'pagefind-modular-ui.css', 'pagefind-modular-ui.js',
+  'pagefind-ui.css', 'pagefind-ui.js',
+  'pagefind-highlight.js',
+]
 
 // The native binaries embed different Rust paths and gzip headers in the
 // browser runtime. Use the exact same upstream asset on every build host.
@@ -17,7 +24,13 @@ function pinBrowserRuntime(output) {
   writeFileSync(runtime, wasm)
   const license = readFileSync(new URL('LICENSE', vendor), 'utf8')
   const loader = join(output, 'pagefind.js')
-  writeFileSync(loader, '/*!\n' + license + '\n*/\n' + readFileSync(loader, 'utf8'))
+  const notice = '/*!\n' + license + '\n*/\n'
+  const script = readFileSync(loader, 'utf8')
+  if (!script.startsWith(notice)) writeFileSync(loader, notice + script)
+
+  // The custom dialog imports the JS API directly. Keep its worker, runtime,
+  // and index shards. The bundled UIs and page highlighter are unused.
+  for (const name of unusedAssets) rmSync(join(output, name), { force: true })
 }
 
 export async function buildSearchIndex(dist, pages, output) {

@@ -29,6 +29,7 @@ test("命令行以登记与核稿结果为准，独立核对候选构建", async
     symlink(nodeModules, join(root, "node_modules"), "dir"),
     ...["check-issue.mjs", "editions.mjs", "issue-input.mjs", "issue-content.mjs"]
       .map(name => copyFile(new URL(name, import.meta.url), join(root, "scripts", name))),
+    copyFile(new URL("../content/legacy-media.json", import.meta.url), join(root, "content/legacy-media.json")),
     writeFile(manifest, JSON.stringify([legacy])),
     writeFile(join(root, legacyKey + ".md"), "# 历史版原稿\n\n古早正文。"),
     writeFile(join(root, "2026/phase-7.md"), title + "\n"),
