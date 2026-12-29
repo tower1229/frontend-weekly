@@ -51,7 +51,13 @@ const topics = themes.map(({ name }) => name).filter((name) => available.has(nam
           <article class="archive-entry" data-topics={JSON.stringify(tags)}>
             <a class="photo-link archive-row" href={issue.url}>
               {issue.cover && (
-                <img src={coverThumbnail(issue.cover.src)} alt={issue.cover.alt} width={issue.cover.width} height={issue.cover.height} loading="lazy" decoding="async" />
+                <img
+                  src={coverThumbnail(issue.cover.src, 320)}
+                  srcset={`${coverThumbnail(issue.cover.src, 320)} 320w, ${coverThumbnail(issue.cover.src, 640)} 640w`}
+                  sizes="(max-width: 300px) calc(100vw - 30px), (max-width: 760px) 94px, 146px"
+                  alt={issue.cover.alt} width={issue.cover.width} height={issue.cover.height}
+                  loading="lazy" decoding="async"
+                />
               )}
               <div class="archive-details">
                 <div class="archive-meta">

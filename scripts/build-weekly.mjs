@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { baseline, inventory, sha, split, tree, versionOf } from './weekly-edge.mjs'
 import { canonicalPaths, publishedYears, readEditions } from './editions.mjs'
+import { fontLicense, withReaderFonts } from './reader-fonts.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
@@ -40,12 +41,23 @@ mkdirSync(join(dist, 'pagefind'))
 renameSync(stagedSearch, join(dist, 'pagefind', version))
 const pages = canonicalPaths(editions).map(path => path === '/' ? 'index.html' : path.slice(1))
 pages.push('404.html')
+const fonts = new Map()
+function writeFont(url, bytes) {
+  if (fonts.has(url)) assert(fonts.get(url).equals(bytes), 'Font hash collision ' + url)
+  else {
+    writeFileSync(join(dist, url), bytes, { flag: 'wx' })
+    fonts.set(url, bytes)
+  }
+  return url
+}
+writeFileSync(join(dist, 'noto-serif-sc-license.txt'), fontLicense(), { flag: 'wx' })
 for (const page of pages) {
   const path = join(dist, page)
   const html = readFileSync(path, 'utf8')
   const marker = 'data-pagefind-src="/pagefind/pagefind.js"'
   assert(html.includes(marker), 'Missing search hook ' + page)
-  writeFileSync(path, html.replace(marker, 'data-pagefind-src="/pagefind/' + version + '/pagefind.js"'))
+  const indexed = html.replace(marker, 'data-pagefind-src="/pagefind/' + version + '/pagefind.js"')
+  writeFileSync(path, await withReaderFonts(indexed, writeFont))
 }
 const {source, edge, summary} = split(dist, commit, 'https://static.frontend-weekly.com')
 const expected = [...pages, ...publishedYears(editions).map(year => year + '/index.html')].sort()
@@ -61,4 +73,4 @@ for (const [name, bytes] of edge) {
 }
 const receipt = {commit, build: summary.build, inventorySha256: sha(JSON.stringify(inventory(edge)))}
 writeFileSync(join(dist,'weekly-edge.json'), JSON.stringify(receipt) + '\n', {flag:'wx'})
-console.log('HTML:', expected.length, 'media:', summary.media, 'index:', version, 'commit:', commit)
+console.log('HTML:', expected.length, 'media:', summary.media, 'fonts:', fonts.size, 'index:', version, 'commit:', commit)

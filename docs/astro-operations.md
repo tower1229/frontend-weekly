@@ -18,6 +18,9 @@
 - 保存 EdgeOne 原分支、运行时、构建命令、输出目录与缓存策略。目标为 Node 24.22.3、锁定依赖的 `corepack yarn install --frozen-lockfile --non-interactive --ignore-scripts`、`corepack yarn build` 和 `dist`。平台实际检出提交必须可验证。比对两个环境的图像编码、Pagefind 分片和完整构建摘要。Pages 随 [deploy.yml](../.github/workflows/deploy.yml) 改用 `dist`，正式分支推进可能先更新镜像，不能据此判定阿里云已切换。
 - 预验 `.html`、`/YYYY/`、`/YYYY/index.html`、中文 PDF、带参数图片、真实 404、CSS、JS、WebP、JSON、RSS、SVG、WASM 和 Pagefind 二进制分片的状态、类型与缓存。`*.pagefind` 是 WASM，检查实际响应。HTML、回执和订阅需能及时重新验证，带摘要的资源才长期缓存。确认原 `/img/` 映射可用。运行 `node scripts/legacy-media-rules.mjs --apache` 可打印 72 条旧图精确规则，先在主机验证目标与摘要，再由有权限的维护者单独启用。主站 ZIP 不修改主机路由。
 
+- 核实 v3 接收器由当前代码生成。逐页检查内联样式引用的 `/_astro/serif.<摘要>.woff2` 在主站包内，双域返回 `font/woff2`，文件内容与清单相符，许可证 `/noto-serif-sc-license.txt` 返回 `text/plain`。有本地宋体时可不请求字库。用缺少该字体的设备抽查标题和评论，另测阻断字体后全文仍可读。
+- 归档为同一封面提供 320px 和 640px 两个 WebP 版本。核对 `src`、`srcset` 都指向正确的 Edge 媒体。分别抽查普通和高像素密度屏幕，滚动验证懒加载。兼容旧路径的原图、分享图和订阅图片保留原始字节。
+
 ## 三、只换站点
 
 首次迁移准备可先于上线。`M` 是审核过的完整提交号，`A`、`B` 为两个尚不存在的私有工作目录，第一份命令输出的候选摘要记为 `PROOF`。两次构建须分别从相同提交和锁文件出发，尽量覆盖真实运行器。命令从仓库根目录执行。

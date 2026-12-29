@@ -25,7 +25,7 @@ async function measure(site, name, width) {
     const page = await context.newPage()
     page.setDefaultTimeout(6000)
     const missing = new Set()
-    const metric = { requests: 0, resourceKiB: 0, imageKiB: 0, jsKiB: 0 }
+    const metric = { requests: 0, resourceKiB: 0, imageKiB: 0, jsKiB: 0, fontKiB: 0 }
     await context.route('**/*', async route => {
       const request = route.request()
       const url = new URL(request.url())
@@ -41,6 +41,7 @@ async function measure(site, name, width) {
       metric.resourceKiB += bytes.length / 1024
       if (request.resourceType() === 'image') metric.imageKiB += bytes.length / 1024
       if (request.resourceType() === 'script') metric.jsKiB += bytes.length / 1024
+      if (request.resourceType() === 'font') metric.fontKiB += bytes.length / 1024
       return route.fulfill({ body: bytes, contentType: types.get(extname(file)) ?? 'application/octet-stream' })
     })
     await page.addInitScript(() => {

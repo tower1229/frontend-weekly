@@ -16,7 +16,7 @@
 
 .archive-heading h1 {
   font-weight: 800;
-  font-size: clamp(33px, 3vw, 43px);
+  font-size: clamp(2.0625rem, 3vw, 2.6875rem);
   letter-spacing: .04em;
 }
 
@@ -33,7 +33,7 @@
   padding-inline: 12px;
   border-bottom: 2px solid transparent;
   color: var(--muted);
-  font-size: 15px;
+  font-size: .9375rem;
 }
 
 .archive-filters button:is([aria-pressed="true"], :hover) {
@@ -54,7 +54,7 @@
 
 .archive-year h2 {
   padding-top: 28px;
-  font: italic 40px/1.35 var(--serif);
+  font: italic 2.5rem/1.35 var(--serif);
   letter-spacing: -.04em;
 }
 
@@ -93,18 +93,18 @@
   flex-wrap: wrap;
   gap: 2px 18px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: .75rem;
 }
 
 .archive-number {
   color: var(--accent);
-  font: 700 14px/1.5 var(--serif);
+  font: 700 .875rem/1.5 var(--serif);
   letter-spacing: .06em;
 }
 
 .archive-details h3 {
   margin-top: 8px;
-  font-size: clamp(21px, 1.8vw, 26px);
+  font-size: clamp(1.3125rem, 1.8vw, 1.625rem);
   font-weight: 700;
   line-height: 1.42;
   text-wrap: pretty;
@@ -125,12 +125,17 @@
 @media (max-width: 760px) {
   .archive-page { padding-block: 27px 44px; }
   .archive-heading { padding-bottom: 14px; }
-  .archive-filters button { padding-inline: 7px; font-size: 14px; }
+  .archive-filters button { padding-inline: 7px; font-size: .875rem; }
   .archive-year { display: block; }
-  .archive-year h2 { padding-top: 13px; font-size: 31px; }
+  .archive-year h2 { padding-top: 13px; font-size: 1.9375rem; }
   .archive-row { min-height: 103px; padding-block: 18px; gap: 14px; }
   .archive-row img { width: 94px; aspect-ratio: 1.15; }
-  .archive-details h3 { margin-top: 5px; font-size: 18px; }
+  .archive-details h3 { margin-top: 5px; font-size: 1.125rem; }
   .archive-meta { column-gap: 9px; }
   .archive-arrow { display: none; }
+}
+
+@media (max-width: 300px) {
+  .archive-row { flex-direction: column; align-items: stretch; }
+  .archive-row img { width: 100%; aspect-ratio: 1.64; }
 }

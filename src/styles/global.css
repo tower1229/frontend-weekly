@@ -7,11 +7,16 @@
 
   html { scrollbar-gutter: stable; }
 
+  /* Let iOS supply the Dynamic Type size. Each text role keeps its own family. */
+  @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+    html { font: -apple-system-body; }
+  }
+
   body {
     margin: 0;
     background: var(--sheet);
     color: var(--ink);
-    font: 16px/1.65 var(--sans);
+    font: 1rem/1.65 var(--sans);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
@@ -29,7 +34,7 @@
   h2,
   h3,
   h4 {
-    font-family: var(--serif);
+    font-family: "Weekly Lining", var(--serif);
     line-height: 1.4;
     text-wrap: balance;
   }
@@ -185,6 +190,10 @@
   gap: 2px;
 }
 
+.theme-toggle svg {
+  display: block;
+}
+
 .theme-toggle[aria-pressed="true"] .theme-moon,
 .theme-toggle[aria-pressed="false"] .theme-sun {
   display: none;
@@ -199,7 +208,7 @@
   padding-block: 5px;
   border-top: 1.6px solid var(--ink);
   border-bottom: 1px solid var(--line);
-  font-size: 14.5px;
+  font-size: .90625rem;
   font-weight: 500;
 }
 
@@ -209,7 +218,7 @@
   justify-content: center;
   gap: 4px;
   min-height: 44px;
-  white-space: nowrap;
+  text-align: center;
   letter-spacing: .03em;
 }
 
@@ -227,7 +236,7 @@
   padding: 30px 0 40px;
   border-top: 1px solid var(--ink);
   color: var(--muted);
-  font-size: 13px;
+  font-size: .8125rem;
 }
 
 .footer-brand {
@@ -248,7 +257,7 @@
 
 .legacy-links {
   flex-basis: 100%;
-  font-size: 12px;
+  font-size: .75rem;
 }
 
 .legacy-community {
@@ -307,7 +316,7 @@
   gap: 4px 10px;
   margin-top: 11px;
   color: var(--muted);
-  font: 12px/1.6 var(--sans);
+  font: .75rem/1.6 var(--sans);
 }
 
 .cover-caption a:hover {
@@ -335,7 +344,7 @@
   flex-wrap: wrap;
   gap: 5px 13px;
   color: var(--accent);
-  font-size: 14px;
+  font-size: .875rem;
   font-weight: 600;
   letter-spacing: .08em;
 }
@@ -345,7 +354,7 @@
   align-items: center;
   gap: 13px;
   color: var(--muted);
-  font: 16px/1.45 var(--serif);
+  font: 1rem/1.45 var(--serif);
   letter-spacing: .035em;
 }
 
@@ -415,14 +424,14 @@
   .site-nav {
     padding-block: 1px;
     column-gap: 22px;
-    font-size: 13px;
+    font-size: .8125rem;
   }
   .site-nav a { letter-spacing: 0; }
   .site-nav svg { width: 11px; }
   .site-footer {
     padding-block: 22px;
     gap: 4px 18px;
-    font-size: 12px;
+    font-size: .75rem;
   }
   .footer-brand { flex-basis: 100%; }
   .legacy-links { padding-top: .5rem; }
@@ -431,7 +440,7 @@
     align-items: start;
     row-gap: 1px;
     margin-top: 7px;
-    font-size: 11px;
+    font-size: .6875rem;
   }
 }
 

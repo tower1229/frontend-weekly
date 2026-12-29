@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 
 import { readEditions, publishedYears } from './editions.mjs'
 import { code, createFixtures, fixtureBase, paragraphs, sample } from './reader-fixtures.mjs'
+import { visibleLayout, checkReaderAccessibility } from './reader-accessibility.mjs'
 import { localContext, openChrome } from './weekly-smoke.mjs'
 
 const directory = process.argv[2]
@@ -19,18 +20,6 @@ const navigation = [
   ['前端博客', 'https://refined-x.com/'],
   ['在线绘制架构图', 'https://www.processon.com/i/5a570b3be4b05a8ff2f93201'],
 ]
-async function visibleLayout(page, path) {
-  const response = await page.goto(path)
-  assert.equal(response.status(), 200, path)
-  const layout = await page.evaluate(() => ({
-    pageWidth: document.documentElement.scrollWidth,
-    width: document.documentElement.clientWidth,
-    headings: document.querySelectorAll('main h1').length,
-  }))
-  assert.equal(layout.headings, 1, path)
-  assert(layout.pageWidth <= layout.width, `${path} 横向溢出 ${layout.pageWidth} > ${layout.width}`)
-  return layout
-}
 
 async function screenshot(page, name, fullPage = false) {
   await page.locator('img').evaluateAll(async (images) => {
@@ -46,7 +35,7 @@ async function screenshot(page, name, fullPage = false) {
 
 async function checkLayout(page) {
   const publicPages = ['/', latest, '/archive.html', '/tools.html', '/program.html']
-  for (const width of [1440, 768, 390, 375]) {
+  for (const width of [1440, 820, 768, 390, 375, 195]) {
     await page.setViewportSize({ width, height: 850 })
     for (const path of publicPages) await visibleLayout(page, path)
     await page.goto('/')
@@ -74,7 +63,7 @@ async function checkLayout(page) {
     })
     assert.equal(layout.recent, 6)
     assert.equal(layout.stacked, width < 760)
-    assert.equal(layout.columns, width === 1440 ? 3 : width === 768 ? 2 : 1)
+    assert.equal(layout.columns, width === 1440 ? 3 : width > 760 ? 2 : 1)
     assert.equal(await page.locator(`.recent-grid a[href="${latest}"]`).count(), 0)
     assert.equal(await page.locator('.home-lead .issue-cover > a').count(), 1)
     assert.equal(await page.locator('.masthead-controls a[href="/rss.xml"]').count(), 1)
@@ -129,7 +118,7 @@ async function checkBookmarks(browser, page) {
   }
 }
 
-async function checkArchive(page) {
+async function checkArchive(browser, page) {
   await page.setViewportSize({ width: 1440, height: 1680 })
   await page.goto('/archive.html')
   const rows = page.locator('.archive-entry')
@@ -147,7 +136,37 @@ async function checkArchive(page) {
   }
   await filters.getByRole('button', { name: '全部', exact: true }).click()
   assert.equal(await page.locator('.archive-entry:not([hidden])').count(), await rows.count())
+  const thumbnails = rows.locator('img')
+  const loaded = await thumbnails.all()
+  assert(loaded.length > 0)
+  const last = loaded.at(-1)
+  assert(await last.evaluate(image => image.getBoundingClientRect().top >= innerHeight))
+  for (const thumbnail of loaded) {
+    assert.equal(await thumbnail.getAttribute('loading'), 'lazy')
+    await thumbnail.scrollIntoViewIfNeeded()
+    assert(await thumbnail.evaluate(async image => {
+      await image.decode()
+      return image.naturalWidth > 0
+    }), '归档缩略图进入视口后应可解码')
+  }
+  await page.evaluate(() => window.scrollTo(0, 0))
   await screenshot(page, '05-历史归档')
+
+  // Fresh contexts keep Chrome from selecting an already cached larger image.
+  for (const width of [390, 1440]) {
+    const context = await localContext(browser, directory, { viewport: { width, height: 844 }, deviceScaleFactor: 3 })
+    try {
+      const view = await context.newPage()
+      await view.goto('/archive.html')
+      const selected = await view.locator('.archive-row img').first().evaluate(async image => {
+        await image.decode()
+        return new URL(image.currentSrc).pathname
+      })
+      assert.equal(selected.startsWith('/img/previews/320/'), width === 390, selected)
+    } finally {
+      await context.close()
+    }
+  }
 }
 
 async function checkTheme(page) {
@@ -310,6 +329,15 @@ async function checkFixtures(page) {
       },
     })
   })
+  const sectionBorders = await reading.locator('.edition-project').evaluate(project => {
+    const memo = project.nextElementSibling
+    return [
+      getComputedStyle(project).borderBlockEndWidth,
+      getComputedStyle(memo).borderBlockStartWidth,
+      project.getBoundingClientRect().bottom === memo.getBoundingClientRect().top,
+    ]
+  })
+  assert.deepEqual(sectionBorders, ['1px', '0px', true])
   await reading.getByRole('button', { name: '复制 javascript 代码' }).click()
   await reading.getByRole('status').filter({ hasText: '代码已复制' }).waitFor()
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), code)
@@ -339,9 +367,10 @@ try {
   page.on('pageerror', (error) => errors.push(error.message))
   await checkLayout(page)
   await checkBookmarks(browser, page)
-  await checkArchive(page)
+  await checkArchive(browser, page)
   await checkTheme(page)
   await checkSearch(browser, page)
+  await checkReaderAccessibility(page)
   await checkFixtures(page)
   assert.deepEqual(errors, [])
   console.log(`本地 Chrome 阅读验收通过 · ${screens}`)

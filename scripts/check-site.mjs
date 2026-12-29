@@ -8,6 +8,7 @@ import { canonicalPaths, readEditions, publishedYears } from './editions.mjs'
 import { authoredDigest } from './verify-legacy.mjs'
 import { redirects } from './legacy-media-rules.mjs'
 import { inventory, sha, tree, split } from './weekly-edge.mjs'
+import { fontAudit } from './check-reader-fonts.mjs'
 
 const baseline = JSON.parse(readFileSync(new URL('../docs/astro-migration-baseline.json', import.meta.url)))
 const { origin, mediaOrigin } = baseline.source
@@ -138,11 +139,24 @@ function checkMeta(path, $) {
   if (path === '/archive.html') {
     const list = json(schema, path)
     assert.equal(list.numberOfItems, editions.length)
-    const thumbnails = $('.archive-entry img').toArray().map(node => originalPath($(node).attr('src')))
+    const thumbnails = $('.archive-entry img').toArray().flatMap(node => {
+      const image = $(node)
+      const compact = originalPath(image.attr('src'))
+      assert(compact.startsWith('/img/previews/320/'))
+      const large = compact.replace('/previews/320/', '/previews/')
+      const variants = image.attr('srcset').split(', ').map(item => {
+        const [url, width] = item.split(' ')
+        if (fromAliyun) assert.equal(new URL(url).origin, mediaOrigin)
+        return [originalPath(url), width]
+      })
+      assert.deepEqual(variants, [[compact, '320w'], [large, '640w']])
+      assert.match(image.attr('sizes'), /94px, 146px$/)
+      return [compact, large]
+    })
     const generated = [...source.keys()].filter(path => path.startsWith('img/previews/')).map(path => '/' + path)
     assert.deepEqual([...new Set(thumbnails)].sort(), generated.sort(), 'Missing or unreferenced thumbnails')
     for (const src of generated) {
-      const original = src.slice('/img/previews/'.length, -5)
+      const original = src.slice('/img/previews/'.length, -5).replace(/^320\//, '')
       assert(source.has('img/' + original), 'Missing thumbnail source ' + original)
       assert.equal(source.get(src.slice(1)).subarray(8, 12).toString(), 'WEBP', src)
     }
@@ -213,12 +227,14 @@ function publicArticles($, path) {
 }
 
 const rssExpectations = new Map()
+const fonts = fontAudit(files)
 const normalizedText = node => node.text().trim().replace(/\s+/g, ' ')
 let legacyLinks = 0
 let compatible = 0
 let indexed = 0
 for (const path of expectedPages) {
   const $ = load(get(path))
+  if (!aliases.includes(path)) await fonts.checkPage(path, $)
   const ids = $('[id]').map((_, el) => $(el).attr('id')).get()
   assert.equal(ids.length, new Set(ids).size, 'Duplicate IDs ' + path)
   allIds.set(path, new Set(ids))
@@ -330,6 +346,7 @@ const entry = [...files.keys()].find(file => file.endsWith('/pagefind-entry.json
 assert.equal(JSON.parse(get(entry)).languages['zh-cn'].page_count, indexed)
 assert.equal(indexed, editions.length + 2)
 assert.equal(compatible, baseline.counts.headingIds + baseline.counts.vuepressOnlyIds + baseline.counts.devOnlyTargets)
+const fontStats = fonts.finish()
 if (report) {
   mkdirSync('.weekly-review', { recursive: true })
   const name = fromAliyun ? 'aliyun' : 'site'
@@ -340,4 +357,5 @@ console.log(JSON.stringify({
   anchors: compatible, legacyLinks, checkedReferences: references.length, media: Object.keys(baseline.mediaSha256).length,
   thumbnails: [...source.keys()].filter(name => name.startsWith('img/previews/')).length,
   aliases: routes.length, uniqueTitles: titles.size, uniqueDescriptions: descriptions.size, searchPages: indexed, rss: guids.length,
+  ...fontStats,
 }))

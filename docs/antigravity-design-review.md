@@ -1,14 +1,16 @@
 # 可选交接 · Safari 与真机阅读复验
 
-以下正文可直接交给具备同版本工作区和真机的 Antigravity。独立复验不阻塞分支内开发。
+首轮 `3318a8d3` 的报告已复核。以下正文供有同版本工作区和真机的 Antigravity 补测。独立复验不阻塞分支内开发。
 
 ---
 
-请只读复验 `tower1229/frontend-weekly` 的 `feat/astro-developer-weekly` 实装。先在双方可见的检出中记录 `git rev-parse HEAD`、`git status --short --branch`，核对 [离线验收记录](astro-acceptance.md)。如果只看得到旧的 `90326c76` 或拿不到同版本，请返回缺少的版本定位，不自行发布或推送。复用现有依赖和 `dist/`，先用 `node scripts/check-site.mjs dist` 检查构建与当前原稿，核实 `dist/weekly-edge.json` 的提交一致。
+请只读复验 `tower1229/frontend-weekly` 的 `feat/astro-developer-weekly` 实装。先在双方可见的检出中记录 `git rev-parse HEAD`、`git status --short --branch`，核对 [离线验收记录](astro-acceptance.md) 与 `.weekly-review/acceptance.json`。如果只有 `3318a8d3` 或更早的版本，请返回缺少的版本定位，不自行发布或推送。复用已有的 `.weekly-review/reader-followup/` 和同版本证据，只补实机、独立 Safari 及缺证部分。用 `node scripts/check-site.mjs dist` 检查已有构建，核实 `dist/weekly-edge.json` 的提交一致。
 
 目标是补验 Safari 和真机。参考 [验收清单 A–E](acceptance-checklist.md)，与同版本的 `.weekly-review/screens/` 实装截图对照。若本机可见定稿，画板在 `artifacts/开发者周刊-新版设计提案/project/`，编号与前六张截图对应。缺少设计源文件时明确说明。请只用授权的本机预览方式，不开公网隧道，不改主机设置，不登录生产后台。
 
 1. 记录 iOS Safari、macOS Safari 的实际系统版本和视口。优先 375、390、768 及桌面，另测 200% 缩放、系统深色、中文字体回退和 VoiceOver。实机、模拟器和桌面响应式视口分别记录。
+   - 请在真机实听评论分组、无评论简介、封面地点及许可链接。确认地点没有重复朗读，简介无额外来源标识。
+   - 补测真机软键盘、清空与关闭、辅助功能大字号和双指缩放。抽查系统宋体命中及缺字设备的 WOFF2 加载。对懒加载图片滚动至可见后再判定缺图。
 2. 从首页进当期，再到归档、2018 年 3 月 19 日、常青页和旧书签。核查首图、出处、五个导航入口、二维码、标题断行、指针焦点和关闭搜索后的键盘焦点。测中英文搜索、RSS 和系统深浅切换。
 3. 核对有评论的条目只读作者原话，同一栏目中它们先出现。检查笔尖、长评论、段内链接、代码滚动与复制。`03`、`04` 是隔离的排版样例，设计文件可用时会用定稿里的原文和示例评论。`06` 是独立手记样例。这些示例不应进入正式期刊。若只有截图，标为截图复核，不能替代真机交互。
 4. 每个问题写清版本、设备、路径、视口、复现动作、预期和实际结果，附局部截图。避免报告中出现私钥、未发稿、个人浏览记录。仅将验收报告与截图放在双方可见的 `.weekly-review/antigravity/<短提交号>/` 或已有的共享验收目录。禁止改代码、稿件、分支、部署或公开权限。

@@ -58,6 +58,61 @@ def fixture():
     return files
 
 
+def with_inline_fonts(files, error=None):
+    candidate=dict(files)
+    issue=json.loads(candidate.pop('weekly-release.json'))['issue']
+    styles=[]
+    for number in (1,2):
+        # Transport fixture: a WOFF2 header with a distinct opaque payload for each URL.
+        data=b'wOF2\x00\x01\x00\x00'+(49).to_bytes(4,'big')+b'\x00\x01'+bytes(34)+bytes([number])
+        if number==2 and error=='font_header':
+            data=b'html'+data[4:]
+        name='_astro/serif.'+direct.digest(data)[:16]+'.woff2'
+        styles.append(f'@font-face{{font-family:Subset{number};src:url("/{name}") format("woff2")}}')
+        candidate[name]=data
+        if number==2 and error=='reference':
+            del candidate[name]
+        if number==2 and error=='font_digest':
+            candidate[name]=data[:-1]+b'x'
+    page=issue+'.html'
+    style=('<style>'+''.join(styles)+'</style>').encode()
+    html=candidate[page]
+    if b'</head>' in html:
+        candidate[page]=html.replace(b'</head>',style+b'</head>',1)
+    else:
+        candidate[page]=html.replace(b'<html>',b'<html><head>'+style+b'</head>',1)
+    if error=='font_license':
+        candidate.pop('noto-serif-sc-license.txt',None)
+    else:
+        candidate.setdefault('noto-serif-sc-license.txt',b'fixture license')
+    candidate['weekly-release.json']=content_marker(candidate,issue)
+    return candidate
+
+
+def font_checks():
+    base=fixture()
+    direct.archive_candidate(io.BytesIO(zip_bytes(base)))  # Previous v3, without the font or its license.
+    for error,message in [(None,None),('reference','page dependencies'),('font_digest','font digest'),
+                          ('font_header','font header'),('font_license','font license')]:
+        candidate=with_inline_fonts(base,error)
+        try:
+            direct.archive_candidate(io.BytesIO(zip_bytes(candidate)))
+        except ValueError as exc:
+            assert message and message in str(exc),(error,exc)
+        else:
+            assert message is None,error
+    name='_astro/serif.123456789abcdef0.woff2'
+    direct.verify_type(name,'font/woff2')
+    for mime in ('text/html','application/octet-stream',None):
+        try:
+            direct.verify_type(name,mime)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('invalid WOFF2 MIME accepted: '+str(mime))
+    print('inline WOFF2: multiple references, missing file, incorrect digest/header/MIME, conditional license OK')
+
+
 def capacity_checks():
     def accepted(entries):
         try:
@@ -84,13 +139,14 @@ def capacity_checks():
 
 def run(php,archive,previous_archive):
     capacity_checks()
+    font_checks()
     if archive:
         with ZipFile(archive) as z:
             files={n:z.read(n) for n in z.namelist()}
             assert len(files)==len(z.namelist())
         payload=archive.read_bytes()
     else:
-        files=fixture()
+        files=with_inline_fonts(fixture())
         payload=zip_bytes(files)
     assert direct.archive_candidate(io.BytesIO(payload))==(len(files),direct.digest(files['weekly-release.json']))
     with tempfile.TemporaryDirectory() as tmp:
@@ -203,6 +259,8 @@ require __DIR__.'/public/weekly-release-intake-v3.php';
         assert attempt(linked.getvalue(),old_envelope)=={'error':'link'}
         assert attempt(payload,b'{}')=={'error':'previous'}
         assert attempt(zip_bytes({'unregistered.txt':b'x'}),old_envelope)=={'error':'path'}
+        for error in ('reference','font_digest','font_header','font_license'):
+            assert attempt(zip_bytes(with_inline_fonts(files,error)),old_envelope)=={'error':error}
         invalid={**files,'2026/phase-9999.html':b'<html></html>'}
         issue=json.loads(invalid.pop('weekly-release.json'))['issue']
         invalid['weekly-release.json']=content_marker(invalid,issue)

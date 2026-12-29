@@ -14,7 +14,24 @@ const built = key === '--static'
 assert(built || (isNext(latest, key) && ['empty', 'full', 'draft'].includes(phase)))
 const host = '127.0.0.1'
 
+async function checkFonts(get, html) {
+  const style = load(html)('style[data-weekly-serif]').text()
+  const urls = [...style.matchAll(/url\("([^"]+)"\)/g)].map(match => match[1])
+  assert(urls.length > 0)
+  for (const url of urls) {
+    assert.match(url, built ? /^\/_astro\/serif\.[a-f0-9]{16}\.woff2$/ : /^\/_weekly-preview\/fonts\/serif\.[a-f0-9]{16}\.woff2$/)
+    const response = await get(url)
+    assert.equal(response.status, 200, url)
+    assert.match(response.headers.get('content-type'), /^font\/woff2/)
+    const bytes = Buffer.from(await response.arrayBuffer())
+    assert.equal(bytes.toString('ascii', 0, 4), 'wOF2')
+    if (built) assert.deepEqual(bytes, readFileSync('dist' + url))
+    else assert.equal(response.headers.get('cache-control'), 'no-store')
+  }
+}
+
 async function checkStatic(get, home) {
+  await checkFonts(get, await home.clone().text())
   const records = readEditions()
   const expect = async (path, file, status = 200) => {
     const response = path === '/' ? home : await get(path)
@@ -29,7 +46,7 @@ async function checkStatic(get, home) {
   }
   await expect('/index.html', 'index.html')
   await expect('/' + latest + '.html?source=acceptance', latest + '.html')
-  for (const path of ['rss.xml', 'sitemap.xml', 'robots.txt', 'llms.txt']) await expect('/' + path, path)
+  for (const path of ['rss.xml', 'sitemap.xml', 'robots.txt', 'llms.txt', 'noto-serif-sc-license.txt']) await expect('/' + path, path)
   await expect('/weekly-preview-missing-219.html', '404.html', 404)
   console.log('HTTP 本地验收通过 · 主网址、年份两种写法、带参访问、端点、真实 404')
 }
@@ -62,7 +79,9 @@ async function start(preview) {
     }
     assert.equal(home?.status, 200, log)
     if (built) return await checkStatic(get, home)
-    const $ = load(await home.text())
+    const html = await home.text()
+    await checkFonts(get, html)
+    const $ = load(html)
     const href = '/' + (preview ? key : latest) + '.html'
     assert.equal($('.home-lead .primary-link').attr('href'), href)
     assert.equal($('meta[name=robots][content=noindex]').length, Number(preview))
@@ -70,6 +89,7 @@ async function start(preview) {
       const response = await get(path)
       const body = await response.text()
       assert.equal(response.status, 200, path + ' ' + response.status + ' ' + log)
+      if (path === href) await checkFonts(get, body)
       if (path === href && phase === 'full') {
         assert.equal(body.includes('AmberBibliography'), preview)
         assert(!body.includes('MarigoldConfidential'))

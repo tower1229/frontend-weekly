@@ -1,38 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { load } from "cheerio";
-import sharp from "sharp";
-import { readSubmission } from "./issue-content.mjs";
+import { attribution, draft, entry, link, makeCover, submissionFixture, title } from "./issue-fixtures.mjs";
 
-const title = "# 开发者周刊：2027-1 期";
-const description = "靛蓝海湾和礁石";
-const attribution = "摄影：示例摄影师";
-const link = "https://www.bing.com/search?q=%E9%9D%9B%E8%93%9D%E6%B5%B7%E6%B9%BE&form=hpcapt";
-const releaseDate = "2027-01-04";
-const imageDate = "20270104";
-const imageDirectory = "public/img/bing";
-let root;
-
-function makeCover({ date = imageDate, ext = "png", href = link, alt = description, credit = attribution } = {}) {
-  return "[![" + alt + "](/img/bing/" + date + "." + ext + ")](" + href + ")\n\n" + credit;
-}
-
-function draft(body = "", { cover = makeCover(), frontmatter = "" } = {}) {
-  return [frontmatter, title, cover, body].filter(Boolean).join("\n\n") + "\n";
-}
-
-function inspect(source, options = {}) {
-  return readSubmission(source, { root, key: "2027/phase-1", date: releaseDate, ...options });
-}
-
-function entry(title, path = title, intro = "这是一段公开的客观导读。", comments = "") {
-  return ["- [" + title + "](https://example.test/" + path + ")", comments, "> " + intro].filter(Boolean).join("\n\n");
-}
+const { inspect } = await submissionFixture();
 
 function entries(html) {
   const $ = load(html, null, false);
@@ -48,28 +21,6 @@ function entries(html) {
     };
   });
 }
-
-before(async () => {
-  root = await mkdtemp(join(tmpdir(), "weekly-submission-"));
-  const dir = join(root, imageDirectory);
-  await mkdir(dir, { recursive: true });
-  const pixel = sharp({ create: { width: 20, height: 15, channels: 3, background: "#548773" } });
-  const png = await pixel.clone().png().toBuffer();
-  const jpeg = await pixel.clone().jpeg().toBuffer();
-  await Promise.all([
-    ...["20270104", "20261229", "20261228", "20270105"].map(day => writeFile(join(dir, day + ".png"), png)),
-    writeFile(join(dir, "20270104.webp"), await pixel.clone().webp().toBuffer()),
-    writeFile(join(dir, "20270104.jpg"), png),
-    writeFile(join(dir, "20270103.jpeg"), jpeg),
-    writeFile(join(dir, "20270103.jpg"), jpeg.subarray(0, -10)),
-    writeFile(join(root, "outside.png"), png),
-  ]);
-  await symlink(join(root, "outside.png"), join(dir, "20270102.png"));
-});
-
-after(async () => {
-  if (root) await rm(root, { recursive: true, force: true });
-});
 
 test("按一条导读或 60 个可见非空白字符核稿", async () => {
   const short = await inspect(draft("逗".repeat(59)));
@@ -238,11 +189,16 @@ test("短评与长评按栏稳定前置，四个形态只写一份公开正文",
   assert.equal(new Set(read.map(row => row.id)).size, 4);
   assert.equal($(".entry-intro").length, 2);
   assert.equal($(".entry-comment").length, 2);
+  assert.equal($('.entry-comment[role="group"][aria-label="作者评论"]').length, 2);
+  assert.equal($(".entry-intro[role], .entry-intro[aria-label]").length, 0);
   assert.equal($(".entry-comment p").length, 3);
+  assert.equal($(".entry-comment").last().children("p").length, 2);
   assert.equal($(".entry-comment a").attr("href"), "https://example.test/read-the-docs");
   assert.equal($(".entry-comment strong").text(), "强调");
   assert.deepEqual($(".section-count").toArray().map(node => $(node).text()), ["2 篇", "2 篇"]);
   assert.doesNotMatch(result.html, /空主题|AI 简介/);
+  assert.doesNotMatch($.root().text(), /作者评论/);
+  assert.doesNotMatch(result.summary, /作者评论/);
 
   const bothCommented = await inspect(draft(text.replace(third, entry("丙", "c", "丙的备用导读", "丙的新增评论"))));
   assert.deepEqual(bothCommented.headlines, ["乙", "甲", "丙", "丁"]);
@@ -250,6 +206,10 @@ test("短评与长评按栏稳定前置，四个形态只写一份公开正文",
   assert.deepEqual(deletedComment.headlines, ["甲", "乙", "丁", "丙"]);
   assert.match(deletedComment.html, /__SECRET_1__/);
   assert.doesNotMatch(deletedComment.html, /__SECRET_2__/);
+  const $deleted = load(deletedComment.html, null, false);
+  const restored = $deleted(`#${read[0].id}`);
+  assert.equal(restored.find(".entry-intro").text().trim(), "只在编辑稿的乙导读__SECRET_1__");
+  assert.equal(restored.find(".entry-comment, .entry-intro[role], .entry-intro[aria-label]").length, 0);
 
   const movedAndEdited = await inspect(draft("## 调整后主题\n\n" + fourth + "\n\n" + first
     + "\n\n## 另外一个主题\n\n" + second + "\n\n" + third));
@@ -409,88 +369,4 @@ test("实际 Bing 封面沿用旧源格式，无需请求网络", async () => {
   assert.equal(result.status, "ready", result.reason);
   assert.equal(result.cover.src, "/img/bing/20261228.jpg");
   assert.ok(result.cover.credit.startsWith("摄影："));
-});
-
-test("命令行以登记与核稿结果为准，独立核对候选构建", async () => {
-  const legacyKey = "2026/phase-6";
-  const key = "2027/phase-1";
-  const href = "/" + key + ".html";
-  const url = "https://frontend-weekly.com" + href;
-  const manifest = join(root, "content/editions.json");
-  const legacy = { key: legacyKey, legacy: true };
-  const current = { key, date: releaseDate };
-  const script = join(root, "scripts/check-issue.mjs");
-  const source = draft("## 一个主题\n\n" + entry("唯一选文", "one", "隐藏导读", "公开短评"));
-  const dist = join(root, "candidate");
-  const originalCover = join(imageDirectory, "20270104.png");
-
-  await Promise.all(["scripts", "2026", "2027", "content", "candidate/2027", "candidate/img/bing", "candidate/pagefind/0123456789abcdef"]
-    .map(path => mkdir(join(root, path), { recursive: true })));
-  const nodeModules = fileURLToPath(new URL("../node_modules/", import.meta.url));
-  await Promise.all([
-    symlink(nodeModules, join(root, "node_modules"), "dir"),
-    ...["check-issue.mjs", "editions.mjs", "issue-input.mjs", "issue-content.mjs"]
-      .map(name => copyFile(new URL(name, import.meta.url), join(root, "scripts", name))),
-    writeFile(manifest, JSON.stringify([legacy])),
-    writeFile(join(root, legacyKey + ".md"), "# 历史版原稿\n\n古早正文。"),
-    writeFile(join(root, "2026/phase-7.md"), title + "\n"),
-    writeFile(join(root, key + ".md"), source),
-  ]);
-
-  function run(expectedExit, ...args) {
-    const executed = spawnSync(process.execPath, [script, ...args, "--json"], { encoding: "utf8" });
-    assert.equal(executed.status, expectedExit, executed.stderr || executed.stdout);
-    assert.equal(executed.stderr, "");
-    const json = JSON.parse(executed.stdout);
-    assert.deepEqual(Object.keys(json), ["status", "reason", "count", "characters"]);
-    return json;
-  }
-
-  assert.equal(run(0, legacyKey).status, "ready");
-  assert.equal(run(0, "2026/phase-7").status, "deferred");
-  assert.match(run(1, "2026/phase-8").reason, /未接续/);
-  assert.match(run(1, "2028/phase-1").reason, /未接续/);
-  assert.match(run(1, "2027/phase-0").reason, /用法/);
-  assert.equal(run(0, key, "--date", releaseDate).status, "ready");
-  assert.equal(run(0, key, "--date", releaseDate).count, 1);
-  assert.match(run(1, key, "--built", dist).reason, /只能用于已登记/);
-  await writeFile(manifest, JSON.stringify([legacy, current, current]));
-  assert.match(run(1, key).reason, /重复期号/);
-  await writeFile(manifest, JSON.stringify([legacy, current]));
-  assert.match(run(1, key, "--date", "2027-01-11").reason, /指定日期与登记/);
-
-  const draftResult = await inspect(source);
-  assert.equal(draftResult.status, "ready");
-  const coverHtml = '<figure><a href="' + link.replaceAll("&", "&amp;") +
-    '"><img src="' + draftResult.cover.src + '" alt="' + description + '"></a><figcaption>' +
-    '<span class="cover-credit">' + attribution + '</span></figcaption></figure>';
-  const headHtml = '<head><link rel="canonical" href="' + url + '">' +
-    '<meta property="og:image" content="https://frontend-weekly.com' + draftResult.cover.src + '"></head>';
-  const issueHtml = headHtml + '<main data-pagefind-src="/pagefind/0123456789abcdef/pagefind.js"><h1>' + draftResult.title + "</h1>" + coverHtml + draftResult.html + "</main>";
-  const encodedBody = draftResult.html.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  const rss = '<rss><channel><item><link>' + url + '</link><guid>' + url + '</guid>' +
-    '<content:encoded>' + encodedBody + '</content:encoded></item></channel></rss>';
-  await Promise.all([
-    writeFile(join(dist, key + ".html"), issueHtml),
-    writeFile(join(dist, "index.html"), '<main>' + coverHtml + '<a href="' + href + '">本期</a></main>'),
-    writeFile(join(dist, "archive.html"), '<main><a href="' + href + '">归档本期</a></main>'),
-    writeFile(join(dist, "sitemap.xml"), '<urlset><url><loc>' + url + '</loc></url></urlset>'),
-    writeFile(join(dist, "rss.xml"), rss),
-    writeFile(join(dist, "pagefind/0123456789abcdef/pagefind.js"), "export {};"),
-    copyFile(join(root, originalCover), join(dist, draftResult.cover.src)),
-  ]);
-  assert.equal(run(0, key, "--built", dist).status, "ready");
-  await writeFile(join(dist, key + ".html"), issueHtml.replace("0123456789abcdef/", ""));
-  assert.match(run(1, key, "--built", dist).reason, /Pagefind/);
-  await writeFile(join(dist, key + ".html"), issueHtml.replace("公开短评", "隐藏导读"));
-  assert.match(run(1, key, "--built", dist).reason, /正文.*不一致/);
-  await writeFile(join(dist, key + ".html"), issueHtml);
-  await writeFile(join(dist, "rss.xml"), rss.replace("公开短评", "隐藏导读"));
-  assert.match(run(1, key, "--built", dist).reason, /订阅源正文.*不一致/);
-  await writeFile(join(dist, "rss.xml"), rss);
-  await writeFile(join(dist, draftResult.cover.src), "changed bytes");
-  assert.match(run(1, key, "--built", dist).reason, /原图字节不一致/);
-  await copyFile(join(root, originalCover), join(dist, draftResult.cover.src));
-  await writeFile(join(dist, "archive.html"), "<main></main>");
-  assert.match(run(1, key, "--built", dist).reason, /归档缺少/);
 });

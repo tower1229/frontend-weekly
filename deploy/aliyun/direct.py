@@ -28,7 +28,7 @@ ENDPOINT = '/weekly-release-intake-v3.php'
 # This same expression is embedded in the rendered PHP receiver.
 STATIC = (r'(?:(?:index|404|archive|tools|program)\.html|'
           r'[0-9]{4}/(?:index|phase-[1-9][0-9]*|[0-9]{4}-[0-9]{2}-[0-9]{2})\.html|'
-          r'(?:sitemap|rss)\.xml|(?:robots|llms)\.txt|favicon\.svg|weekly-release\.json|'
+          r'(?:sitemap|rss)\.xml|(?:robots|llms|noto-serif-sc-license)\.txt|favicon\.svg|weekly-release\.json|'
           r'img/bing/[0-9]{8}\.(?:jpe?g|webp|png)|'
           r'_astro/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\.(?:css|js|woff2)|'
           r'pagefind/[0-9a-f]{16}/(?:pagefind(?:-(?:worker|highlight))?\.js|'
@@ -37,6 +37,7 @@ STATIC = (r'(?:(?:index|404|archive|tools|program)\.html|'
           r'fragment/[A-Za-z0-9_-]+\.pf_fragment|index/[A-Za-z0-9_-]+\.pf_index))')
 V2_ASSET = r'(?:hashmap\.json|assets/(?:chunks/)?[A-Za-z0-9_@-]+(?:\.[A-Za-z0-9_@-]+)*\.(?:js|css|woff2))'
 SCRIPT_SUFFIX = r'\.(?:php[0-9]*|phtml|phar|cgi|pl|shtml|asp|py)\.'
+STYLE_ASSET = r'\burl\(\s*(["\x27]?)/(_astro/[^"\x27()\s?#]+)(?:[?#][^"\x27()\s]*)?\1\s*\)'
 
 
 def require(ok, why):
@@ -65,13 +66,19 @@ def canonical(value):
     return json.dumps(value,ensure_ascii=False,separators=(',',':')).encode()
 
 
+def subset_font(name):
+    return name.startswith('_astro/serif.') and name.endswith('.woff2')
+
+
 class PageLinks(HTMLParser):
     def __init__(self):
         super().__init__()
         self.assets=set()
         self.links=set()
+        self.in_style=False
 
     def handle_starttag(self,tag,attrs):
+        if tag=='style': self.in_style=True
         for attr,value in attrs:
             if value and attr in ('src','href'):
                 path=re.split('[?#]',value,maxsplit=1)[0]
@@ -79,6 +86,14 @@ class PageLinks(HTMLParser):
                     self.assets.add(path[1:])
                 if tag=='a' and attr=='href':
                     self.links.add(path)
+
+    def handle_endtag(self,tag):
+        if tag=='style': self.in_style=False
+
+    def handle_data(self,data):
+        if self.in_style:
+            css=re.sub(r'/\*.*?\*/','',data,flags=re.S)
+            self.assets.update(ref[2] for ref in re.finditer(STYLE_ASSET,css,re.I))
 
 
 def validate_candidate(rows,read):
@@ -103,12 +118,19 @@ def validate_candidate(rows,read):
     require((pages|years|{'archive.html','rss.xml','sitemap.xml','robots.txt','llms.txt','favicon.svg'})<=hashes.keys(),
             'missing required content')
     for name in hashes:
+        if subset_font(name):
+            require(name==f'_astro/serif.{hashes[name][:16]}.woff2','font digest: '+name)
+            data=read(name)
+            require(len(data)>48 and data[:4]==b'wOF2' and int.from_bytes(data[8:12],'big')==len(data)
+                    and data[12:14]!=b'\x00\x00' and data[14:16]==b'\x00\x00','font header: '+name)
         if not name.endswith('.html'):
             continue
         html=read(name).decode()
         links=PageLinks()
         links.feed(html)
         require('</html>' in html.lower() and links.assets<=hashes.keys(),'page dependencies: '+name)
+        if any(subset_font(asset) for asset in links.assets):
+            require('noto-serif-sc-license.txt' in hashes,'font license: '+name)
         if name=='index.html':
             require('/'+page in links.links,'navigation')
     search=[(n.split('/',2),size,h) for n,size,h in rows if n.startswith('pagefind/')]
@@ -218,7 +240,8 @@ def render(folder, key=KEY):
     history=[n for n,_,_ in baseline['entries'] if n.endswith('.html')]
     template=(BASE/'direct.php.in').read_text()
     for token,value in {'__PUBLIC_PEM__':pub,'__STATIC__':STATIC,'__V2_ASSET__':V2_ASSET,
-                        '__SCRIPT_SUFFIX__':SCRIPT_SUFFIX,'__HISTORY__':canonical(history).decode()}.items():
+                        '__SCRIPT_SUFFIX__':SCRIPT_SUFFIX,'__STYLE_ASSET__':STYLE_ASSET,
+                        '__HISTORY__':canonical(history).decode()}.items():
         require(template.count(token)==1,token)
         template=template.replace(token,value)
     code=(BASE/'aliyun-ingress.php').read_text()+'\n'+template
@@ -354,6 +377,8 @@ def verify_type(name, content_type):
                 '.js': ['text/javascript', 'application/javascript'],
                 '.json': ['application/json'], '.txt': ['text/plain'],
                 '.svg': ['image/svg+xml'], '.xml': ['application/xml', 'text/xml', 'application/rss+xml']}
+    if name.startswith('_astro/') and ext=='.woff2':
+        require(content_type=='font/woff2',name+' unexpected Content-Type '+str(content_type))
     if ext in expected:
         require(content_type in expected[ext],name+' unexpected Content-Type '+str(content_type))
 

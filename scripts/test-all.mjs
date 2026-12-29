@@ -17,7 +17,8 @@ const python = (...args) => run('python3', '-B', ...args)
 const release = mode === '--release'
 const browser = release || mode === '--browser'
 if (mode !== '--browser') {
-  run(process.execPath, '--test', 'scripts/test-issue-content.mjs', 'scripts/test-site-boundaries.mjs', 'scripts/workflows.test.mjs')
+  run(process.execPath, '--test', 'scripts/test-issue-content.mjs', 'scripts/check-issue.test.mjs',
+    'scripts/test-site-boundaries.mjs', 'scripts/reader-fonts.test.mjs', 'scripts/workflows.test.mjs')
   for (const name of ['monday', 'actions', 'publish']) python('scripts/test-weekly-' + name + '.py')
   node('test-weekly-parallel')
 }

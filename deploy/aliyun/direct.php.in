@@ -14,6 +14,7 @@ function ensure_ok(bool $ok, string $reason): void {
 const STATIC_PATH = '~^(?:__STATIC__)$~D';
 const V2_ASSET = '~^(?:__V2_ASSET__)$~D';
 const SCRIPT_SUFFIX = '~__SCRIPT_SUFFIX__~i';
+const STYLE_ASSET = '~__STYLE_ASSET__~i';
 const HISTORY = '__HISTORY__';
 
 function canonical(array $value): string {
@@ -22,6 +23,9 @@ function canonical(array $value): string {
 function safe_name(string $name, bool $legacy=false): bool {
     return strlen($name)<=240 && !preg_match(SCRIPT_SUFFIX,$name) &&
         (preg_match(STATIC_PATH,$name) || ($legacy && preg_match(V2_ASSET,$name)));
+}
+function subset_font(string $name): bool {
+    return str_starts_with($name,'_astro/serif.') && str_ends_with($name,'.woff2');
 }
 function destination(string $root, string $name): string {
     $path=$root;
@@ -107,7 +111,21 @@ function validate_site(array $rows, array $stage, array $previous): void {
             $html=$read($name);
             ensure_ok(stripos($html,'</html>')!==false,'html');
             preg_match_all('~\b(?:href|src)\s*=\s*(["\x27])/((?:_astro|pagefind)/[^"\x27?#]+)~i',$html,$refs);
-            foreach ($refs[2] as $ref) ensure_ok(isset($rows[$ref]),'reference');
+            $assets=$refs[2];
+            preg_match_all('~<style\b[^>]*>(.*?)</style\s*>~is',$html,$styles);
+            foreach ($styles[1] as $css) {
+                preg_match_all(STYLE_ASSET,preg_replace('~/\*.*?\*/~s','',$css),$refs);
+                array_push($assets,...$refs[2]);
+            }
+            foreach ($assets as $ref) {
+                ensure_ok(isset($rows[$ref]),'reference');
+                if (subset_font($ref)) ensure_ok(isset($rows['noto-serif-sc-license.txt']),'font_license');
+            }
+        } elseif (subset_font($name)) {
+            ensure_ok($name==='_astro/serif.'.substr($rows[$name][2],0,16).'.woff2','font_digest');
+            $font=$read($name);
+            ensure_ok(strlen($font)>48 && substr($font,0,4)==='wOF2' && substr($font,8,4)===pack('N',strlen($font))
+                && substr($font,12,2)!=="\0\0" && substr($font,14,2)==="\0\0",'font_header');
         } elseif (str_starts_with($name,'img/')) {
             ensure_ok($name===$cover[2],'extra_cover');
         } elseif (str_starts_with($name,'pagefind/')) {

@@ -20,7 +20,7 @@ const { recentIssues } = Astro.props;
     <div class="search-bar">
       <Icon name="search" size={21} />
       <input type="search" aria-label="搜索期刊和文章" placeholder="搜索期刊和文章" autocomplete="off" autofocus />
-      <button class="icon-control" type="button" aria-label="关闭搜索" data-close-search><Icon name="close" /></button>
+      <button class="search-close" type="button" aria-label="关闭搜索" data-close-search>关闭</button>
     </div>
     <p class="search-status" role="status">
       {recentIssues.length ? '近期周刊' : '输入关键词查找期刊和文章'}
@@ -107,11 +107,24 @@ const { recentIssues } = Astro.props;
       status.textContent = idleStatus;
     };
 
+    // The on-screen keyboard can shrink the visual viewport alone. Leave
+    // pinch zoom under the reader's control.
+    const viewport = window.visualViewport;
+    const fitSearch = () => {
+      if (!viewport || viewport.scale !== 1) return;
+      const { offsetTop, height } = viewport;
+      dialog.style.setProperty('--view-top', `${offsetTop}px`);
+      dialog.style.setProperty('--view-height', `${height}px`);
+    };
+
     const openSearch = (from?: HTMLElement) => {
       if (!dialog.open) {
         const active = document.activeElement;
         returnFocus = from ?? (active instanceof HTMLElement && active !== document.body ? active : trigger);
         restoreRecent();
+        fitSearch();
+        viewport?.addEventListener('resize', fitSearch);
+        viewport?.addEventListener('scroll', fitSearch);
         dialog.showModal();
       }
       input.focus();
@@ -162,6 +175,10 @@ const { recentIssues } = Astro.props;
       if (event.target === dialog) dialog.close();
     });
     dialog.addEventListener('close', () => {
+      viewport?.removeEventListener('resize', fitSearch);
+      viewport?.removeEventListener('scroll', fitSearch);
+      dialog.style.removeProperty('--view-top');
+      dialog.style.removeProperty('--view-height');
       ++revision;
       window.clearTimeout(timer);
       returnFocus?.focus({ preventScroll: true });
@@ -210,9 +227,12 @@ const { recentIssues } = Astro.props;
   :global(html:has(.search-dialog[open])) { overflow: hidden; }
 
   .search-dialog {
-    inset: 0;
+    --view-top: 0px;
+    --view-height: 100dvh;
+    inset: var(--view-top) 0 calc(100% - var(--view-top) - var(--view-height));
     width: min(600px, calc(100% - 32px));
-    max-height: min(80dvh, 680px);
+    max-width: none;
+    max-height: min(80dvh, 680px, calc(var(--view-height) - 24px));
     padding: 0;
     border: 1px solid var(--line);
     background: var(--sheet);
@@ -246,7 +266,23 @@ const { recentIssues } = Astro.props;
     border: 0;
     background: transparent;
     color: var(--ink);
-    font: 19px/1.55 var(--serif);
+    font: clamp(16px, 1.1875rem, 26px)/1.55 var(--serif);
+  }
+
+  .search-close {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding-inline: .4em;
+    color: var(--muted);
+    font-size: min(.875rem, 24px);
+    white-space: nowrap;
+  }
+
+  .search-close:hover {
+    color: var(--accent);
   }
 
   .search-bar input::placeholder {
@@ -299,5 +335,10 @@ const { recentIssues } = Astro.props;
   @media (max-width: 550px) {
     .search-panel { padding-inline: 15px; }
     .search-bar { gap: 8px; }
+  }
+
+  @media (max-width: 280px) {
+    .search-panel { padding-inline: 10px; }
+    .search-bar > :global(svg) { display: none; }
   }
 </style>

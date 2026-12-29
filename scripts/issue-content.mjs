@@ -246,7 +246,9 @@ function renderEntry(entry, titleTag, numberHtml, env) {
       `<li><article class="edition-entry" id="${entry.id}">\n`,
       `<div class="entry-byline">${numberHtml}<span class="entry-source">${escape(entry.source)}</span></div>\n`,
       `<${titleTag}><a href="${escape(entry.href)}">${title}</a></${titleTag}>\n`,
-      `<div class="${hasComment ? "entry-comment" : "entry-intro"}">\n`,
+      hasComment
+        ? '<div class="entry-comment" role="group" aria-label="作者评论">\n'
+        : '<div class="entry-intro">\n',
       renderTokens(tokens, env),
       "</div>\n</article></li>\n",
     ].join(""),

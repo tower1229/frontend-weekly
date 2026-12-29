@@ -14,7 +14,7 @@
     "build": "node scripts/build-weekly.mjs",
     "preview": "astro preview",
     "test": "node scripts/test-all.mjs",
-    "test:content": "node --test scripts/test-issue-content.mjs",
+    "test:content": "node --test scripts/test-issue-content.mjs scripts/check-issue.test.mjs",
     "test:site": "node scripts/check-site.mjs dist",
     "test:browser": "node scripts/test-all.mjs --browser",
     "test:release": "node scripts/test-all.mjs --release",
@@ -25,13 +25,17 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@fontsource-variable/noto-serif-sc": "6.0.1",
     "@types/node": "24.19.2",
     "astro": "7.5.4",
     "cheerio": "1.2.0",
+    "fontkitten": "1.0.3",
+    "fontverter": "2.1.0",
     "markdown-it": "15.2.2",
     "pagefind": "1.6.0",
     "playwright-core": "1.66.1",
     "sharp": "0.35.6",
+    "subset-font": "2.10.0",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
   }

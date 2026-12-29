@@ -13,7 +13,7 @@ export const inventory = files => [...files].map(([name, data]) => [name, data.l
 export const versionOf = files => sha(JSON.stringify(inventory(files))).slice(0, 16)
 const size = files => [...files.values()].reduce((total, data) => total + data.length, 0)
 const searchFile = /^pagefind\/([0-9a-f]{16})\/((?:(?:fragment|index)\/)?[\w.-]+\.(?:css|js|json|pf_meta|pf_index|pf_fragment|pagefind|wasm))$/
-const publicFile = /^(?:(?:index|archive|404|tools|program)\.html|\d{4}\/(?:index|phase-[1-9]\d*|\d{4}-\d{2}-\d{2})\.html|_astro\/[\w.-]+\.(?:css|js|woff2)|img\/(?:[^/]+\/)*[^/]+\.(?:png|gif|jpe?g|webp|pdf)|favicon\.svg|(?:sitemap|rss)\.xml|(?:robots|llms)\.txt)$/
+const publicFile = /^(?:(?:index|archive|404|tools|program)\.html|\d{4}\/(?:index|phase-[1-9]\d*|\d{4}-\d{2}-\d{2})\.html|_astro\/[\w.-]+\.(?:css|js|woff2)|img\/(?:[^/]+\/)*[^/]+\.(?:png|gif|jpe?g|webp|pdf)|favicon\.svg|(?:sitemap|rss)\.xml|(?:robots|llms|noto-serif-sc-license)\.txt)$/
 
 export function tree(dir) {
   const files = new Map()

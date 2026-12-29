@@ -15,6 +15,8 @@ corepack yarn dev
 
 默认只读 [公开登记表](content/editions.json)。预览一份已经存在的下一期草稿可用 `corepack yarn dev --draft 2027/phase-1`。请按实际期号替换，只在本机阅读。预览带 `noindex`，不写登记表。开发服务器没有完整的 Pagefind 索引，最终搜索体验请用 `corepack yarn build` 和 `corepack yarn preview` 查看。
 
+标题和作者评论优先用设备上的宋体。缺字时，浏览器按需读取本站为该页生成的 [Noto Serif SC](https://fontsource.org/fonts/noto-serif-sc/about) 子集。构建从锁定的本地依赖取字，附带 `/noto-serif-sc-license.txt`。预览字库只在开发服务的内存中保存。字体加载失败时仍能阅读全部正文。
+
 ## 编一期周刊
 
 1. 先看 [AGENTS.md](AGENTS.md) 和未发稿。收稿时按内容自动归类，栏名和顺序保存在 Markdown。没有自然分组可以直接列文。构建不会调用模型或替作者改写观点。
@@ -28,7 +30,7 @@ corepack yarn dev
 | --- | --- |
 | `corepack yarn run check` | Astro 和 TypeScript。显式使用 `run`，避免 Yarn 自带的同名命令 |
 | `corepack yarn test` | 核稿、工作流、调度、全站构建、旧链接与原文、搜索清单、Edge 读回模拟和阿里云 ZIP |
-| `corepack yarn test:browser` | 本机 Chrome、实际 HTTP 路由、模拟双域、无脚本、断图与搜索、四档宽度及截图 |
+| `corepack yarn test:browser` | 本机 Chrome、实际 HTTP 路由、模拟双域、无脚本、断图、断字库、搜索、无障碍、归档选图、多档宽度及截图 |
 | `corepack yarn test:release` | 上述检查及 PHP 入口、签名接收与恢复。需要 Chrome、PHP 8.1+ 的 ZipArchive 和 OpenSSL、系统 openssl。用 `PHP_BIN` 选择 PHP，用 `WEEKLY_PREVIOUS_ARCHIVE` 指向真实旧包，否则旧站恢复只测样本 |
 | `corepack yarn legacy:verify` | 从已锁定的 v2 ZIP 和 Git 历史复核首轮迁移基线。设计文件在本机时同时核对指纹 |
 | `WEEKLY_EXERCISE_PREVIEW=1 corepack yarn test:rehearsal` | 需干净版本和 v2 旧包。只对临时文件协议远端演练首次迁移和跨年，投递与线上读回用替身 |

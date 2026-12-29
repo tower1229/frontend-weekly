@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { load } from 'cheerio'
 import { readSubmission } from './issue-content.mjs'
+import { withReaderFonts } from './reader-fonts.mjs'
 import { sha } from './weekly-edge.mjs'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
@@ -98,6 +99,10 @@ export async function createFixtures(directory) {
     const result = await readSubmission(source, { key: '2026/phase-99', root: project, date: '2026-12-28' })
     assert.equal(result.status, 'ready', `独立样例 ${name}：${result.reason}`)
     const $ = load(shell)
+    // Keep the compiled layout and scripts, never the issue's synopsis or font subset.
+    $('head meta:not([charset],[name=viewport]), link[rel=canonical], script[type="application/ld+json"], style[data-weekly-serif]').remove()
+    $('title').text(title + ' · 本地排版样例')
+    $('head').append('<meta name="robots" content="noindex">')
     assert.equal($('main .legacy-content').length, 1)
     $('main h1').removeAttr('id').text(title)
     $('main .legacy-content').removeClass('legacy-content').addClass('edition-content').html(result.html)
@@ -106,7 +111,15 @@ export async function createFixtures(directory) {
       for (const intro of example?.hidden ?? []) assert(!$('.edition-content').text().includes(intro))
     }
     if (name === 'note') $('main').addClass('issue-page-note')
-    fixtures.set(`${fixtureBase}${name}.html`, $.html())
+    const html = await withReaderFonts($.html(), (path, bytes) => {
+      fixtures.set(path, bytes)
+      return path
+    })
+    assert(!html.includes('不得出现'))
+    if (name === 'mixed') {
+      for (const intro of example?.hidden ?? []) assert(!html.includes(intro.slice(0, 24)))
+    }
+    fixtures.set(`${fixtureBase}${name}.html`, html)
   }
   return fixtures
 }

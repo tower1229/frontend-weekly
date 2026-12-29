@@ -1,5 +1,5 @@
 ---
-type Name = 'search' | 'rss' | 'sun' | 'moon' | 'external' | 'arrow' | 'long-arrow' | 'up' | 'pin' | 'close' | 'spark';
+type Name = 'search' | 'rss' | 'sun' | 'moon' | 'external' | 'arrow' | 'long-arrow' | 'up' | 'pin' | 'spark';
 
 interface Props {
   name: Name;
@@ -17,7 +17,6 @@ const paths: Record<Name, string> = {
   'long-arrow': 'M2 12h28m-7-7 7 7-7 7',
   up: 'M12 21V3m-7 7 7-7 7 7',
   pin: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z',
-  close: 'm5 5 14 14M5 19 19 5',
   spark: 'M12 0C11 8 9 10 1 12c8 2 10 4 11 12 1-8 3-10 11-12C15 10 13 8 12 0Z',
 };
 ---
