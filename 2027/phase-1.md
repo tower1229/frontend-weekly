@@ -10,6 +10,10 @@
 
 > Anthropic 区分了预定义路径的工作流与由模型自主决定行动的 Agent，介绍提示链、路由、并行处理、编排器与执行者、评估与优化等常用模式。文章强调先选择最简单的可行方案，再用实际评估判断是否值得增加复杂度。
 
+- [下一波软件创新将来自减少抽象层](https://serce.me/posts/2026-12-29-the-next-wave-of-software-innovation-will-come-from-removing-layers)
+
+> 作者以 Spring Boot 的 ORM 和运行时等抽象为例，分析 AI Agent 降低定制实现成本后，绕开通用库或替换运行时可能带来的性能与功能收益。文章也强调并非所有抽象都值得移除，仍需根据应用场景权衡投入。
+
 ## 行业周边
 
 - [AI 编程时代的告别与开始](https://lucumr.pocoo.org/2026/12/27/endings-and-beginnings/)
