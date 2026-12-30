@@ -1,6 +1,6 @@
 // The apply command passes the exact reviewed base and Markdown bytes.
-import { spawnSync } from 'node:child_process'
-import { accessSync, constants, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -16,7 +16,27 @@ function check(ok, message) {
   if (!ok) throw new Error(message)
 }
 
-export function syncDraft({ root, key, base, before, after }) {
+// A per-worktree lock spans the final re-read, planning and ordinary push.
+// Never steal an abandoned lock. Inspect a crashed writer before removing it.
+export async function withDraftLock(root, operation) {
+  const directory = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8' }).trim()
+  const lock = join(directory, 'weekly-intake.lock')
+  for (let i = 0; ; i++) {
+    try {
+      mkdirSync(lock, { mode: 0o700 })
+      break
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      check(i < 300, '仍有收稿操作占用工作树，请核对进程及 weekly-intake.lock')
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+  }
+  try { return await operation() } finally { rmdirSync(lock) }
+}
+
+export class DraftAdvanced extends Error {}
+
+export function syncDraft({ root, key, base, before, after }, { replan = false, includesChange } = {}) {
   check(typeof key === 'string' && issuePath.test(key + '.md') && typeof base === 'string' && oid.test(base) &&
     typeof before === 'string' && typeof after === 'string', '稿件同步输入无效')
   root = realpathSync(root)
@@ -79,19 +99,41 @@ export function syncDraft({ root, key, base, before, after }) {
   function fetchCommit(commit) {
     git(['fetch', '--no-tags', '--no-write-fetch-head', '--recurse-submodules=no', 'origin', commit])
   }
+  function refresh(head) {
+    check(replan && head !== base, '远端 dev 已变化，须按新基线重新核对')
+    fetchCommit(head)
+    git(['merge-base', '--is-ancestor', base, head])
+    const changed = line('diff', '--name-only', '--no-renames', base, head)
+    check((!changed || changed === file) && line('ls-tree', head, '--', file).startsWith('100644 blob '),
+      '并发更新超出当期稿件，须核对分支')
+    worktree(base)
+    checkFile(file, base, before)
+    checkFile(registry, base, published)
+    git(['merge', '--ff-only', '--no-autostash', head])
+    worktree(head)
+    throw new DraftAdvanced('已跟进远端稿件，需要重新试排')
+  }
+  let pushInterrupted = false
   function confirm(commit) {
-    const head = refs().draft
+    const current = refs()
+    check(current.master === master, '远端 master 已变化')
+    const head = current.draft
     fetchCommit(head)
     if (head !== commit) {
       check(head !== base, '远端 dev 仍在原基线 ' + base)
       try { git(['merge-base', '--is-ancestor', commit, head]) }
-      catch { throw new Error('远端 dev 已变化，未确认包含此提交。当前提交 ' + head) }
+      catch {
+        if (replan && pushInterrupted) refresh(head)
+        throw new Error('远端 dev 已变化，未确认包含此提交。当前提交 ' + head)
+      }
     }
-    check(git(['show', head + ':' + file], { encoding: 'buffer' }).equals(Buffer.from(after)), '远端稿件与已审文本不符')
+    const actual = git(['show', head + ':' + file], { encoding: 'buffer' })
+    check(actual.equals(Buffer.from(after)) || (head !== commit && includesChange?.(actual.toString('utf8'))),
+      '远端稿件与已审文本不符')
   }
   worktree(base)
   const { draft, master } = refs()
-  check(draft === base, '远端 dev 已变化，须按新基线重新核对')
+  if (!replan) check(draft === base, '远端 dev 已变化，须按新基线重新核对')
   fetchCommit(master)
   git(['merge-base', '--is-ancestor', master, base])
   const published = git(['show', master + ':' + registry])
@@ -108,6 +150,21 @@ export function syncDraft({ root, key, base, before, after }) {
   }
   onlyDraft()
   checkFile(file, base, before)
+  if (draft !== base) refresh(draft)
+  function requireBaseline() {
+    const current = refs()
+    check(current.master === master, '远端 master 已变化')
+    if (current.draft !== base && replan) refresh(current.draft)
+    check(current.draft === base, '远端基线已变化')
+  }
+  function advanceLocal(commit) {
+    worktree(base)
+    checkFile(file, base, before)
+    git(['merge', '--ff-only', '--no-autostash', commit])
+    worktree(commit)
+    checkFile(file, commit, after)
+    checkFile(registry, commit, published)
+  }
   if (before === after) {
     confirm(base)
     return { status: 'unchanged', commit: base }
@@ -117,7 +174,6 @@ export function syncDraft({ root, key, base, before, after }) {
   // Build from the approved tree in a private index, never from the user's staged files.
   const tmp = mkdtempSync(join(tmpdir(), 'weekly-submission-'))
   let commit
-  let pushInterrupted = false
   try {
     const env = {
       GIT_INDEX_FILE: join(tmp, 'index'),
@@ -133,18 +189,19 @@ export function syncDraft({ root, key, base, before, after }) {
     check(oid.test(commit) && git(['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', base, commit]) === file + '\0' &&
       git(['show', commit + ':' + file]) === after, '本地提交与已审单文件变更不符')
 
-    check(isDeepStrictEqual(refs(), { draft: base, master }), '远端基线已变化')
+    requireBaseline()
     worktree(base)
     onlyDraft()
     checkFile(registry, base, published)
     checkFile(file, base, before)
-    git(['merge', '--ff-only', '--no-autostash', commit])
-    worktree(commit)
-    checkFile(file, commit, after)
-
+    // The CLI can replan. Keep its candidate off the local branch until
+    // remote acceptance, so a competing push never strands a divergent dev.
+    if (!replan) advanceLocal(commit)
     onlyDraft()
-    checkFile(registry, commit, published)
-    check(isDeepStrictEqual(refs(), { draft: base, master }), '推送前远端基线已变化')
+    requireBaseline()
+    worktree(replan ? base : commit)
+    checkFile(file, replan ? base : commit, replan ? before : after)
+    checkFile(registry, replan ? base : commit, published)
     try {
       git(['push', '--no-follow-tags', '--recurse-submodules=no', 'origin', commit + ':' + dev])
     } catch {
@@ -152,12 +209,21 @@ export function syncDraft({ root, key, base, before, after }) {
       pushInterrupted = true
     }
     confirm(commit)
+    if (replan) advanceLocal(commit)
     return { status: 'synced', commit }
   } catch (error) {
+    if (error instanceof DraftAdvanced) throw error
     let progress = '本地 dev 状态待核对'
+    if (replan && commit) {
+      // Keep a recoverable local object if permission, acknowledgment or
+      // readback failed. Only refs/heads/dev is ever pushed.
+      git(['update-ref', 'refs/weekly-pending/' + commit, commit])
+      progress = '待核对的本地提交 ' + commit
+    }
     try {
       const now = line('rev-parse', dev)
-      if (now === base) progress = '本地 dev 尚未更新'
+      if (now === base && replan && commit) progress += '，本地 dev 尚未更新'
+      else if (now === base) progress = '本地 dev 尚未更新'
       else if (now === commit) progress = '本地 dev 已提交 ' + commit
       else if (oid.test(now)) progress = '本地 dev 当前为 ' + now
     } catch {

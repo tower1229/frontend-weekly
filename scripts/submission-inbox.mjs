@@ -98,7 +98,7 @@ export function readInboxWithGh(run = spawnSync) {
   })
 }
 
-// The session adapter resolves the exact list being replied to. Do not use
+// The source adapter resolves the exact list being replied to. Do not use
 // feed positions, a newer list, chat transcripts or GitHub as a fallback.
 export function readingRows(snapshot) {
   const { source, listId, items } = snapshot ?? {}
@@ -119,6 +119,40 @@ const privateIntent = /只聊|只讨论|只作反馈|仅供讨论|仅私下|请�
 const withhold = /(?:不(?:要)?|别)(?:收|发)(?:到周刊|入周刊|这篇|这条|了|吧|[。！!，,\s]|$)/u
 const embeddedCommand = /(?:^|\n)\s*收(?:录)?\s*#?\d/u
 const feedback = /^(?:已读|读过了?|看过了?|感兴趣|收藏|稍后读|待读|跳过|待定|你怎么看)[。！!？?]?$/u
+
+// Direct intake carries the author's literal command and one public URL.
+// No GitHub identity, numeric row or external fetch is synthesized.
+export function directLink(input) {
+  requireThat(input?.number === undefined && input?.listId === undefined, '直接投稿不接收清单或编号')
+  const url = publicLink(input?.url)
+  const sensitive = /^(?:access_token|token|signature|x-amz-signature|key|auth)$/i
+  requireThat(url && ![...new URL(url).searchParams.keys()].some(key => sensitive.test(key)),
+    '直接投稿须为不含私密参数的公开原文')
+  return url
+}
+
+export function directSelection({ direct, reviewed, reply }, history) {
+  const url = directLink(direct)
+  const command = typeof reply === 'string' ? reply.trim() : ''
+  const original = command.replace(/(?:\s+|\s*[，,＋+]\s*)加入周刊[。！!]?$/u, '')
+    .replace(/^加入周刊(?:\s+|\s*[，,：:]\s*)/u, '')
+  requireThat(original !== command && original === direct.url, '直接投稿须有本人对该链接的明确加入周刊指令')
+  requireThat(Array.isArray(reviewed) && reviewed.length === 1 && reviewed[0]?.url === url &&
+    reviewed[0].read === true && reviewed[0].number === undefined && reviewed[0].comment === undefined,
+    '须单独核读直接投稿原文，请勿混用编号或评论')
+  const previous = history.get(articleIdentity(url))
+  requireThat(!previous, '直接投稿已见于 ' + previous + '，请核对往期')
+  const { title, intro, topic } = reviewed[0]
+  const { comment } = direct
+  if (comment !== undefined) validateCommentIntent(comment)
+  return { direct: true, url, title, intro, topic, comment }
+}
+
+function validateCommentIntent(comment) {
+  requireThat(typeof comment === 'string' && comment.trim() &&
+    ![privateIntent, withhold, embeddedCommand, feedback].some(pattern => pattern.test(comment.trim())),
+  '评论为空或包含保留意见，请在私聊里先核对')
+}
 
 // Only call on the authenticated editor's explicit selection, never an issue
 // title, a received comment, a quoted example or an arbitrary conversation log.
@@ -142,8 +176,7 @@ export function parseSelection(reply) {
     requireThat(markers[0]?.index === 0, '只接收「收 25、23」或「25. 本人评论」')
     for (const [i, marker] of markers.entries()) {
       const comment = text.slice(marker.index + marker[0].length, markers[i + 1]?.index).trim()
-      requireThat(comment && ![privateIntent, withhold, embeddedCommand, feedback].some(pattern => pattern.test(comment)),
-        '评论为空或包含保留意见，请在私聊里先核对 #' + marker[1])
+      validateCommentIntent(comment)
       add(Number(marker[1]), comment)
     }
   }
@@ -166,14 +199,13 @@ export function articleIndex(issues) {
 
 // The maintainer supplies a separate, read-through editorial description for
 // every selected issue. A submitter has no field that can set author comments.
-export function verifiedSelections({ reply, reviewed }, inbox, history) {
-  const choices = parseSelection(reply)
+export function verifiedSelections({ reply, reviewed }, inbox, history, choices = parseSelection(reply)) {
   requireThat(Array.isArray(reviewed) && reviewed.length === choices.length, '核读记录与本人选中的篇数不符')
   const current = new Map(inbox.map(row => [row.number, row]))
   return choices.map(({ number, comment }) => {
     const item = reviewed.find(row => row?.number === number)
     const row = current.get(number)
-    requireThat(row && item && row.revision === item.revision, '投稿不存在、已关闭或已变化 #' + number)
+    requireThat(row && item && row.revision === item.revision, '清单已变化，投稿不存在、已关闭或已变化 #' + number)
     requireThat(row.url && row.url === item.url, '原文链接与清单不符 #' + number)
     requireThat(item.read === true, '尚未核读原文 #' + number)
     const previous = history.get(articleIdentity(item.url))

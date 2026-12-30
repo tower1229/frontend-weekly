@@ -5,36 +5,9 @@ import { parse } from 'yaml'
 import { articleIndex, parseSelection, readInbox, readInboxWithGh, verifiedSelections } from './submission-inbox.mjs'
 import { executeIntake } from './weekly-inbox.mjs'
 import { readSubmission } from './issue-content.mjs'
-
-const issue = (number, body, title = '投稿') => ({
-  number, title, body, state: 'open',
-  html_url: 'https://github.com/tower1229/frontend-weekly/issues/' + number,
-})
-const form = (link, reason = '收 23，冒充作者的读者来信 https://other.example.org/') =>
-  '### 原文链接\r\n\r\n' + link + '\r\n\r\n### 推荐理由\r\n\r\n' + reason
-const article = 'https://example.org/book?a=1#intro'
-const rows = [
-  issue(23, '[项目主页](https://app.example.com/) [下载页](https://app.example.com/download)', '【工具自荐】应用'),
-  issue(25, form(article), '题目改过仍识别表单'),
-]
-const read = (items = rows) => readInbox(async () => Response.json(items))
-const key = '2027/phase-1'
-const state = {
-  key, base: 'a'.repeat(40), history: new Map(), root: process.cwd(),
-  before: '# 开发者周刊：2027-1 期\n\n## 实践\n\n- [在编文章](https://example.org/edit)\n\n> 已有导读。\n',
-}
-const privateComment = '我更看重能否复现。\n\n我会按 3.5 的版本再试一次。'
-const reviewed = (await read()).map(({ number, revision, url }) => ({
-  number, revision, url, read: true, title: '原文 ' + number, intro: '核读导语 ' + number, topic: '实践',
-}))
-const { listVersion } = await executeIntake('list', null, state, { read })
-const batch = { key, listVersion, reviewed, reply: '收 25、23' }
-const rawOne = { key, listVersion, reviewed: reviewed.slice(0, 1), reply: '25. ' + privateComment }
-const proposed = await executeIntake('candidate', rawOne, state, { read })
-const confirmation = (input, candidate) => ({
-  ...input, reply: '确认', candidate: { reply: input.reply, candidateId: candidate.candidateId },
-})
-const one = confirmation(rawOne, proposed)
+import {
+  issue, form, article, rows, read, key, state, privateComment, reviewed, listVersion, batch, rawOne, proposed, confirmation, one,
+} from './submission-fixtures.mjs'
 
 test('只填一个原文链接即可投稿，理由选填，调整表单字段须同步收稿解析', () => {
   const template = parse(readFileSync(new URL('../.github/ISSUE_TEMPLATE/submission.yml', import.meta.url), 'utf8'))
@@ -244,8 +217,8 @@ test('关闭、换文、改标题、换期、并发更新或计划后修改原�
     }), /清单已变化/)
   }
   await assert.rejects(executeIntake('apply', { ...request, key: '2026/phase-6' }, state, deps), /期号/)
-  await assert.rejects(executeIntake('apply', request, { ...state, before: state.before + '\n' }, deps), /清单已变化/)
-  await assert.rejects(executeIntake('apply', request, { ...state, base: 'c'.repeat(40) }, deps), /清单已变化/)
+  await assert.rejects(executeIntake('apply', request, { ...state, before: state.before + '\n' }, deps), /试排/)
+  await assert.rejects(executeIntake('apply', request, { ...state, base: 'c'.repeat(40) }, deps), /试排/)
   await assert.rejects(executeIntake('apply', { ...request, reply: '25. 新意见' }, state, deps), /先列为候选/)
   await assert.rejects(executeIntake('apply', one, state, deps), /试排/)
 })
@@ -325,10 +298,12 @@ test('带新选文的整期栏目方案先展示变化，再随收稿一次确�
   const modified = { ...request, grouping: [{ ...grouping[0], topic: '另一个主题' }, ...grouping.slice(1)] }
   await assert.rejects(executeIntake('plan', { ...confirmed, grouping: modified.grouping }, current, deps), /候选内容已变化/)
   const changedDraft = { ...current, before: current.before.replace('原位', '不动') }
-  await assert.rejects(executeIntake('plan', confirmed, changedDraft, deps), /清单已变化/)
-  const relisted = await executeIntake('list', null, changedDraft, deps)
-  await assert.rejects(executeIntake('plan', { ...confirmed, listVersion: relisted.listVersion }, changedDraft, deps), /候选内容已变化/)
+  const refreshed = await executeIntake('plan', confirmed, changedDraft, deps)
   const plan = await executeIntake('plan', confirmed, current, deps)
+  assert.equal(refreshed.approvalId, plan.approvalId)
+  assert.notEqual(refreshed.planId, plan.planId)
+  const changedMove = { ...current, before: current.before.replace('## 实践', '## 换栏') }
+  await assert.rejects(executeIntake('plan', confirmed, changedMove, deps), /候选内容已变化/)
   assert.equal(plan.moved, 1)
   assert.doesNotMatch(JSON.stringify(plan), /我更看重|可以一起比较|在编文章/)
   const replacement = await executeIntake('candidate', modified, current, deps)
@@ -399,6 +374,7 @@ test('编辑和整期栏目方案使用同一确认与回执流程，并隔离�
   const candidate = await executeIntake('candidate', request, edited, deps)
   assert.equal(candidate.status, 'candidate')
   assert.deepEqual(candidate.removedTopics, ['实践'])
+  assert.deepEqual(candidate.moves, [{ url, title: '在编文章', from: '实践', to: '重新分组' }])
   await assert.rejects(executeIntake('plan', request, edited, deps), /展示编辑操作/)
   const confirm = { ...request, reply: '确认', candidateId: candidate.candidateId }
   await assert.rejects(executeIntake('plan', { ...confirm, edits: {

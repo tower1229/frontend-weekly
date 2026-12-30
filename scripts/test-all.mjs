@@ -18,7 +18,7 @@ const release = mode === '--release'
 const browser = release || mode === '--browser'
 if (mode !== '--browser') {
   run(process.execPath, '--test', 'scripts/test-issue-content.mjs', 'scripts/check-issue.test.mjs',
-    'scripts/weekly-inbox.test.mjs', 'scripts/submission-draft.test.mjs', 'scripts/submission-sync.test.mjs',
+    'scripts/weekly-inbox.test.mjs', 'scripts/submission-approval.test.mjs', 'scripts/submission-draft.test.mjs', 'scripts/submission-sync.test.mjs',
     'scripts/dependency-compat.test.mjs', 'scripts/search-index.test.mjs', 'scripts/pages-mirror.test.mjs',
     'scripts/test-site-boundaries.mjs', 'scripts/reader-fonts.test.mjs', 'scripts/workflows.test.mjs')
   for (const name of ['monday', 'actions', 'illustrations', 'publish', 'targets', 'technical']) python('scripts/test-weekly-' + name + '.py')

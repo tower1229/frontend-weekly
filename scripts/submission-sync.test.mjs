@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -22,7 +22,7 @@ const fixtureEnv = {
 
 function fixture(t) {
   const tmp = mkdtempSync(join(tmpdir(), 'weekly-submission-test-'))
-  // Every Git/Node child runs synchronously and exits before cleanup.
+  // All test writers finish before their private fixture is removed.
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
   const root = join(tmp, 'work')
   const remote = join(tmp, 'remote.git')
@@ -59,6 +59,9 @@ case "$1" in
     op=$1
     if [ "$op" = fetch ] && [ "$MODE" = lost-readback ] && [ -f "$PUSHED" ]; then exit 1; fi
     if [ "$op" = push ]; then
+      if [ "$MODE" = race-once ] && [ ! -e "$PUSHED" ]; then
+        "$REAL_GIT" --git-dir="$BARE" update-ref refs/heads/dev "$RIVAL" || exit 1
+      fi
       touch "$PUSHED"
       if [ "$MODE" = reject ]; then exit 1; fi
       if [ "$MODE" = race ]; then "$REAL_GIT" --git-dir="$BARE" update-ref refs/heads/dev "$RIVAL" || exit 1; fi
@@ -94,27 +97,14 @@ exec "$REAL_GIT" "$@"
 }
 
 test('命令行从公开投稿、私聊批选到跨端补评与远端读回，重试不重复入稿', t => {
-  const { root, remote, write, git, base, tip, transport } = fixture(t)
+  const { remote, write, git, base, tip, run } = commandFixture(t)
   const master = tip('master')
-  const command = 'scripts/weekly-inbox.mjs'
-  write(command, readFileSync(new URL('./weekly-inbox.mjs', import.meta.url)))
-  for (const name of ['editions', 'issue-input', 'issue-content', 'submission-inbox', 'submission-draft', 'submission-sync']) {
-    symlinkSync(new URL('./' + name + '.mjs', import.meta.url), join(root, 'scripts', name + '.mjs'))
-  }
   // Exercise the production CLI and stdin contract, replacing only public HTTP and Git transport.
   const issues = [25, 23].map(number => ({
     number, state: 'open', html_url: 'https://github.com/tower1229/frontend-weekly/issues/' + number,
     title: '投稿', body: '### 原文链接\n\nhttps://example.org/' + number + '\n\n### 推荐理由\n\n读者建议。',
   }))
   write('no-network.mjs', 'globalThis.fetch = async () => Response.json(' + JSON.stringify(issues) + ')')
-  const run = (mode, input, option) => {
-    const args = ['--import', './no-network.mjs', command, mode]
-    if (option) args.push(option)
-    else if (input?.reading) args.push('--reading')
-    return JSON.parse(execFileSync(process.execPath, args, {
-      cwd: root, input: JSON.stringify(input), encoding: 'utf8', env: transport, stdio: ['pipe', 'pipe', 'pipe'],
-    }))
-  }
   function intake(reply, reading) {
     const list = run('list', reading && { reading })
     const reviewed = list.rows.map(({ number, url, revision }) => ({
@@ -149,16 +139,16 @@ test('命令行从公开投稿、私聊批选到跨端补评与远端读回，�
     reply.slice(3) + '\n\n> 保留导读 25\n\n- [核读标题 23](https://example.org/23)\n\n> 保留导读 23')
   assert.equal(git('diff', '--name-only', base, 'HEAD'), file)
 
-  const local = run('list', {}, '--edit')
+  const local = run('list', { edits: {} })
   const edit = { key: local.key, listVersion: local.listVersion, edits: {
     comments: [{ url: 'https://example.org/25', action: 'clear' }],
     grouping: [{ url: 'https://example.org/25', topic: '拆分主题' }, { url: 'https://example.org/23', topic: '实践' }],
   } }
-  const candidate = run('candidate', edit, '--edit')
+  const candidate = run('candidate', edit)
   const approved = { ...edit, reply: '确认', candidateId: candidate.candidateId }
-  const plan = run('plan', approved, '--edit')
+  const plan = run('plan', approved)
   assert.equal(tip('dev'), pending.commit)
-  const result = run('apply', { ...approved, planId: plan.planId }, '--edit')
+  const result = run('apply', { ...approved, planId: plan.planId })
   assert.equal(result.status, 'synced')
   assert.equal(result.commit, tip('dev'))
   assert.equal(tip('master'), master)
@@ -299,3 +289,154 @@ for (const mode of ['reject', 'race', 'lost-readback', 'lost-ack']) {
     assert.equal(tip('dev'), expected)
   })
 }
+
+function commandFixture(t) {
+  const context = fixture(t)
+  const { root, write, git, transport, tip } = context
+  const command = 'scripts/weekly-inbox.mjs'
+  write(command, readFileSync(new URL('./weekly-inbox.mjs', import.meta.url)))
+  for (const name of ['editions', 'issue-input', 'issue-content', 'submission-inbox', 'submission-draft', 'submission-sync']) {
+    symlinkSync(new URL('./' + name + '.mjs', import.meta.url), join(root, 'scripts', name + '.mjs'))
+  }
+  for (const name of ['weekly-illustrations', 'weekly-monday']) {
+    symlinkSync(new URL('./' + name + '.py', import.meta.url), join(root, 'scripts', name + '.py'))
+  }
+  write('no-network.mjs', 'globalThis.fetch = () => { throw new Error("unexpected public request") }')
+  git('update-ref', 'refs/remotes/origin/master', tip('master'))
+  function args(mode, input) {
+    const options = input?.direct ? ['--direct'] : input?.reading ? ['--reading'] : input?.edits ? ['--edit'] : []
+    return ['--import', './no-network.mjs', command, mode, ...options]
+  }
+  function run(mode, input, env = {}) {
+    const child = spawnSync(process.execPath, args(mode, input), {
+      cwd: root, input: JSON.stringify(input), encoding: 'utf8', env: { ...transport, ...env },
+    })
+    if (child.status !== 0) throw new Error(child.stderr)
+    return JSON.parse(child.stdout)
+  }
+  const pending = input => ({ ...input, planId: run('plan', input).planId })
+  function apply(input) {
+    return new Promise((resolve, reject) => {
+      const child = execFile(process.execPath, args('apply', input), { cwd: root, env: transport }, (error, output) => {
+        if (error) reject(error)
+        else resolve(JSON.parse(output))
+      })
+      child.stdin.end(JSON.stringify(input))
+    })
+  }
+  return { ...context, run, pending, apply }
+}
+
+function directRequest(name) {
+  const url = 'https://example.org/feature/' + name
+  return { key, direct: { url }, reply: url + ' 加入周刊',
+    reviewed: [{ url, title: '公开原题 ' + name, topic: '实践', intro: '论述主题 ' + name, read: true }] }
+}
+
+test('同一工作树两个 CLI 同时入稿，旧计划重排和幂等重试保留两篇', async t => {
+  const { run, pending, apply, git, tip } = commandFixture(t)
+  const master = tip('master')
+  const a = pending(directRequest('first'))
+  const b = pending(directRequest('second'))
+  const receipts = await Promise.all([apply(a), apply(b)])
+  assert(receipts.every(row => row.status === 'synced'))
+  assert.equal(run('apply', a).status, 'unchanged')
+  assert.equal(tip('master'), master)
+  assert.equal(git('rev-parse', 'HEAD'), tip('dev'))
+  assert.equal(git('rev-list', '--count', master + '..HEAD'), '3')
+  const body = git('show', tip('dev') + ':' + file)
+  for (const name of ['first', 'second']) assert.equal(body.split('/feature/' + name).length, 2)
+  assert(!JSON.stringify(receipts).includes('"number"'))
+})
+
+test('推送时另一端抢先提交，重新核读保留远端新增，无分叉且只推 dev', t => {
+  const { run, pending, git, remote, tip, base, write } = commandFixture(t)
+  const master = tip('master')
+  const request = pending(directRequest('own'))
+  write(file, before + '\n- [远端文章](https://example.org/elsewhere)\n\n> 并发新增导读。\n')
+  git('add', file)
+  const rival = git('commit-tree', git('write-tree'), '-p', base, '-m', 'other writer')
+  git('restore', '--staged', '--worktree', '--source=HEAD', '--', file)
+  git('push', '-q', remote, rival + ':refs/heads/fixture-rival')
+  const receipt = run('apply', request, { MODE: 'race-once', RIVAL: rival })
+  assert.equal(receipt.status, 'synced')
+  assert.equal(receipt.base, rival)
+  assert.equal(receipt.commit, tip('dev'))
+  assert.equal(git('rev-parse', 'HEAD^'), rival)
+  assert.equal(tip('master'), master)
+  assert.match(git('show', tip('dev') + ':' + file), /并发新增导读[\s\S]*论述主题 own/)
+})
+
+test('跨日私有清单在本地远端逐一验证，拒收或换来源不写，丢失确认后不重复', t => {
+  const { run, pending, tip, git } = commandFixture(t)
+  const master = tip('master')
+  for (const source of ['dots', 'reading', 'stella']) {
+    const prior = tip('dev')
+    const url = 'https://example.org/actual/' + source
+    const reading = { source, listId: 'private-yesterday', items: [{ number: 9, title: '私下标题', url }] }
+    const list = run('list', { reading })
+    const raw = { key, reading, listVersion: list.listVersion, reply: '9. 允许公开的段落。',
+      reviewed: [{ url, number: 9, revision: list.rows[0].revision, read: true, title: '公开原题', intro: '公开导读。', topic: '实践' }] }
+    for (const reply of ['9. 已读', '9. 不要公开', '拒收', '确认']) {
+      assert.throws(() => run('candidate', { ...raw, reply }))
+    }
+    const candidate = run('candidate', raw)
+    assert.equal(candidate.rows[0].comment, '允许公开的段落。')
+    assert.throws(() => pending(raw))
+    const accepted = { ...raw, reply: '确认', candidate: { reply: raw.reply, candidateId: candidate.candidateId } }
+    assert.throws(() => pending({ ...accepted, reading: { ...reading, listId: 'today' } }))
+    assert.throws(() => pending({ ...accepted, reading: { ...reading, source: source === 'dots' ? 'reading' : 'dots' } }))
+    const plan = run('plan', accepted)
+    assert.equal(plan.releaseScope.status, 'allowed')
+    assert.equal(tip('dev'), prior)
+    const receipt = run('apply', { ...accepted, planId: plan.planId }, { MODE: 'lost-ack' })
+    assert.equal(receipt.commit, tip('dev'))
+    assert.equal(receipt.status, 'synced')
+    assert.doesNotMatch(JSON.stringify(receipt), /私下标题|允许公开|private-yesterday/)
+    const body = git('show', tip('dev') + ':' + file)
+    assert(body.includes(url))
+    assert.doesNotMatch(body, /私下标题|已读|拒收|不要公开|private-yesterday/)
+    assert.equal(run('apply', { ...accepted, planId: plan.planId }).status, 'unchanged')
+  }
+  assert.equal(tip('master'), master)
+  assert.equal(git('show', 'HEAD:' + file).split('允许公开的段落。').length, 4)
+})
+
+test('推送被拒时保留独立的待核提交，远端和本地 dev 不分叉', t => {
+  const { run, pending, tip, git, base } = commandFixture(t)
+  const request = pending(directRequest('pending'))
+  assert.throws(() => run('apply', request, { MODE: 'reject' }), /待核对的本地提交 .*远端同步未确认/)
+  const saved = git('for-each-ref', '--format=%(objectname)', 'refs/weekly-pending')
+  assert.match(saved, /^[a-f0-9]{40}$/)
+  assert.match(git('show', saved + ':' + file), /论述主题 pending/)
+  assert.equal(git('rev-parse', 'dev'), base)
+  assert.equal(tip('dev'), base)
+})
+
+test('本地计划之后目标文章被他人收录且内容不同，不扩大为补评或改写', t => {
+  const { run, pending, git, tip } = commandFixture(t)
+  const direct = directRequest('target')
+  const raw = { ...direct, direct: { ...direct.direct, comment: '候选评论。' } }
+  const plan = pending({ ...raw, reply: '确认',
+    candidate: { reply: raw.reply, candidateId: run('candidate', raw).candidateId } })
+  const rival = pending({ ...direct, reviewed: [{ ...direct.reviewed[0], intro: '竞争者导读。' }] })
+  const { commit } = run('apply', rival)
+  assert.throws(() => run('apply', plan), /候选内容已变化/)
+  assert.equal(tip('dev'), commit)
+  const actual = git('show', commit + ':' + file)
+  assert.match(actual, /竞争者导读/)
+  assert.doesNotMatch(actual, /候选评论/)
+})
+
+test('试排提前列明非稿件路径，不改变分支', t => {
+  const { run, git, write, tip, base } = commandFixture(t)
+  write('README.md', 'site\n')
+  write('src/home.css', 'body {}\n')
+  git('add', 'README.md', 'src/home.css')
+  git('commit', '-qm', 'mixed dev')
+  const { releaseScope } = run('plan', directRequest('scope'))
+  assert.equal(releaseScope.status, 'blocked', JSON.stringify(releaseScope))
+  assert.match(releaseScope.reason, /README.md/)
+  assert.match(releaseScope.reason, /src\/home.css/)
+  assert.equal(tip('dev'), base)
+})

@@ -57,7 +57,9 @@ function validTopic(topic) {
 }
 
 function validateSelection(selection) {
-  requireThat(selection && Number.isSafeInteger(selection.number) && selection.number > 0, "选文序号须为正整数");
+  const direct = selection?.direct === true;
+  requireThat(direct ? selection.number === undefined :
+    Number.isSafeInteger(selection?.number) && selection.number > 0, "选文序号须为正整数");
   const { number, url } = selection;
   try {
     requireThat(typeof url === "string" && !/[\s<>\\]/u.test(url) && !invisible.test(url) && webUrl(url),
@@ -68,7 +70,7 @@ function validateSelection(selection) {
     requireThat(!/^(?:项目|备忘)\s*[:：]/.test(intro), "导读不能使用项目或备忘前缀");
     return { number, url, title, intro, topic, identity: articleIdentity(url), comment: readComment(selection.comment) };
   } catch (error) {
-    throw new Error("选文 " + number + " · " + error.message, { cause: error });
+    throw new Error((direct ? "直接投稿" : "选文 " + number) + " · " + error.message, { cause: error });
   }
 }
 
@@ -169,9 +171,9 @@ export function mergeSelections(source, selections) {
       action = "commented";
     } else if (comment.paragraphs.length) {
       requireThat(sameList(entry.comments, comment.paragraphs) && sameList(entry.commentResources, comment.resources),
-        "选文 " + number + " 已有不同作者评论，请明确补改");
+        (number === undefined ? "直接投稿" : "选文 " + number) + " 已有不同作者评论，请明确补改");
     }
-    changes.push({ number, action });
+    changes.push(number === undefined ? { url, action } : { number, action });
   }
 
   // Existing topics may share the last insertion point with new topics.

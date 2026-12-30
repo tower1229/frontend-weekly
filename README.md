@@ -25,7 +25,7 @@ corepack yarn dev
 
 ## 编一期周刊
 
-维护者可以在授权私聊中[查看投稿并按编号选稿](docs/weekly-inbox.md)。回复「收 25、23」批量收稿，或用「25. 我的评论」给选文附上自己的看法。Dots、今日待读、Stella 遇到带评内容时先列候选，确认一次再入稿。
+在已授权的周刊维护入口，直接发「原文链接 加入周刊」即可核读、查重和收稿。也可[查看投稿并按编号选稿](docs/weekly-inbox.md)。回复「收 25、23」批量收稿，或用「25. 我的评论」给选文附上自己的看法。Dots、今日待读、Stella 遇到带评内容时先列候选，确认一次再入稿。
 
 1. 先看 [AGENTS.md](AGENTS.md) 和未发稿。收稿时按内容自动归类，栏名和顺序保存在 Markdown。没有自然分组可以直接列文。构建不会调用模型或替作者改写观点。
 2. 新刊必须有当周必应图片、图注、摄影署名和对应来源。正文可附[本期插图](docs/weekly-illustrations.md)。旧刊保留原文与原许可。在标题下写选文，作者评论用普通段落，备用导读用引用块。只写导读也可以。
@@ -39,7 +39,7 @@ corepack yarn dev
 | 命令 | 范围 |
 | --- | --- |
 | `corepack yarn run check` | Astro 和 TypeScript。显式使用 `run`，避免 Yarn 自带的同名命令 |
-| `node --test scripts/weekly-inbox.test.mjs scripts/submission-*.test.mjs` | 投稿表单、编号选稿、跨入口补评、临时仓库推送与读回，全部离线 |
+| `node --test scripts/weekly-inbox.test.mjs scripts/submission-*.test.mjs` | 投稿表单、直接链接、编号选稿、跨入口补评、并发推送与读回，全部离线 |
 | `corepack yarn test` | 核稿、工作流、调度、全站构建、旧链接与原文、搜索清单、Edge 读回模拟和阿里云 ZIP |
 | `corepack yarn test:browser` | 本机 Chrome、实际 HTTP 路由、模拟双域、Pages 项目子路径、无脚本、断图、断字库、搜索、无障碍、归档选图、多档宽度及截图 |
 | `corepack yarn test:release` | 上述检查及 PHP 入口、签名接收与恢复。需要 Chrome、PHP 8.1+ 的 ZipArchive 和 OpenSSL、系统 openssl。用 `PHP_BIN` 选择 PHP，用 `WEEKLY_PREVIOUS_ARCHIVE` 指向真实旧包并用 `WEEKLY_PREVIOUS_INVENTORY` 配对该版清单，否则缺少旧包时只测恢复样本 |
