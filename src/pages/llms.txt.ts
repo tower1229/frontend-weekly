@@ -12,9 +12,6 @@ export async function GET() {
     '', '## 归档与订阅', '',
     '- [历史归档](' + absolute('/archive.html') + ')',
     '- [RSS 订阅](' + absolute('/rss.xml') + ')',
-    '', '## 常青指南', '',
-    '- [英文文档阅读套装](' + absolute('/tools.html') + ')',
-    '- [0 元建站方案](' + absolute('/program.html') + ')',
     '', '## 近期周刊', '', ...latest, '',
   ].join('\n'))
 }

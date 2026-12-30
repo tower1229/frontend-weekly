@@ -10,7 +10,12 @@ import legacyMedia from "../content/legacy-media.json" with { type: "json" };
 
 const coverPattern = /^\/img\/bing\/(\d{8})\.(jpe?g|png|webp)$/i;
 const bingHosts = new Set(["bing.com", "www.bing.com", "cn.bing.com"]);
-const footerNames = new Set(["加群交流", "前端周刊", "开发者周刊"]);
+export const wechatInvite = {
+  heading: "加群交流",
+  note: "添加好友，备注“加群”",
+  original: "/img/a/refined-x.jpg",
+};
+const footerNames = new Set([wechatInvite.heading, "前端周刊", "开发者周刊"]);
 const dayMs = 86_400_000;
 export const issueMarkdown = new MarkdownIt({ html: false });
 

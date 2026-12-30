@@ -38,9 +38,9 @@ async function loadIssue(record: Edition, preview = false): Promise<Issue> {
   const parsed = await readSubmission(source, { key, root, date: date ?? new Date().toISOString().slice(0, 10) })
   if (parsed.status !== 'ready' && !preview) throw new Error(key + ' · ' + parsed.reason)
   if (preview) console.log('[本地草稿]', key, parsed.status, parsed.reason)
-  const { html, title, headlines, summary, topics, cover } = parsed
+  const { html, title, headlines, summary, topics, cover, communityInvite } = parsed
   return {
-    ...base, title: title || label, html, headlines, topics, summary, anchors: [],
+    ...base, title: title || label, html, headlines, topics, summary, anchors: [], communityInvite,
     headline: parsed.headline || headlines[0] || topics[0] || title || label,
     cover: await dimensions(cover), legacy: false,
   }
@@ -77,6 +77,8 @@ export function issueDescription(issue: Issue) {
 
 export function absoluteBody(html: string, baseUrl: string) {
   const $ = load(html, null, false)
+  // Feeds do not need the site's responsive presentation.
+  $('.community-invite img').removeAttr('srcset')
   for (const attr of ['href', 'src']) {
     $('[' + attr + ']').each((_, node) => {
       const raw = $(node).attr(attr)

@@ -1,6 +1,8 @@
 ---
 import Icon from './Icon.astro';
 import Logo from './Logo.astro';
+import CommunityDialog from './CommunityDialog.astro';
+import { wechat, qq } from '../lib/community';
 
 interface Props {
   showLegacy: boolean;
@@ -28,9 +30,15 @@ const { showLegacy } = Astro.props;
       <span class="legacy-community" id="前端社区">
         前端社区
         <a id="前端路上" href="https://refined-x.com/">前端路上</a>
-        <a id="微信群" href="/img/a/refined-x.jpg">微信群二维码</a>
-        <a id="qq-群-361917044" href="/img/a/qq.jpg">QQ 群 361917044</a>
+        <a id="微信群" href={wechat.original} aria-controls="wechat-code">微信群二维码</a>
+        <a id="qq-群-361917044" href={qq.original} aria-controls="qq-code">QQ 群 361917044</a>
       </span>
     </div>
   )}
 </footer>
+{showLegacy && (
+  <>
+    <CommunityDialog id="wechat-code" group={wechat} />
+    <CommunityDialog id="qq-code" group={qq} />
+  </>
+)}

@@ -61,7 +61,8 @@
 - 「前端周刊」更名为「开发者周刊」，面向关注软件、硬件与 AI 的开发者，收录阅读清单、短篇手记和点评。首页主文案为**送给开发者的每周一小时阅读清单**，省略编辑流程介绍。
 - 保留 `frontend-weekly.com`、`www.frontend-weekly.com`、`static.frontend-weekly.com`、备案号「鲁 ICP 备 17013688 号-2」及原百度统计。由 `BaseLayout.astro` 异步加载 `https://hm.baidu.com/hm.js?2de20984d875f33eca1256139bdead79`。
 - 分阶段实现，一次切换到 Astro、Pagefind 和阿里云 v3 接收器。旧站恢复材料单独保留。
-- 顶栏常驻历史归档、英文文档阅读套装、0元建站方案、前端博客、在线绘制架构图五个入口，链接见[验收清单](./acceptance-checklist.md) B 节。手机可换行。右侧提供居中弹窗搜索、RSS 和主题切换。
+- 顶栏常驻历史归档、前端博客、在线绘制架构图、投稿四个入口，链接见[验收清单](./acceptance-checklist.md) B 节。手机优先单行。右侧提供居中弹窗搜索、RSS 和主题切换。两篇常青页保留原网址和搜索索引，撤下常驻推荐。
+- 首页当期与近期周刊之间可选配一条[文字广告](../README.md#首页广告位)，默认隐藏。
 - 首页首屏并排展示当期必应大图和本期选题，下方另列近期六期，桌面用 3×2 网格。底部保留归档入口和简洁页脚。首页不重复设置手记、常青指南、历史归档板块。
 - `/archive.html` 按已发年份倒序排列，支持主题标签过滤。没有已发期刊的年份不展示，手记随当期归档。
 
@@ -76,7 +77,7 @@
 | 画板 | 检查重点 |
 | --- | --- |
 | `Main.dc.html` | 刊头居中，左侧照片保留来源和署名，右侧呈现期号、日期、选题、导读和阅读入口。下方六期按 3×2 排列 |
-| `Mobile.dc.html` | 手机端五个入口分行常驻，先展示照片，再展示选题，近期六期改为单列 |
+| `Mobile.dc.html` | 先展示照片，再展示选题，近期六期改为单列。原画板的五项分行导航已更新为上文的四项导航 |
 | `Issue.dc.html` | 用 2026 年第 6 期的九篇选文和必应封面演示新稿排版。四个主题依次含 2、3、3、1 篇，分别有 1、2、1、0 篇带评论。原文标题直达来源 |
 | `Variants.dc.html` | 夜间手记排版样例。即使是单栏短文也有必应封面，展示引用、代码和备忘 |
 | `Archive.dc.html` | 按年份排布，主题过滤搭配小幅原封面。当前仅示范七期，正式实现覆盖所有已发期刊 |
@@ -252,7 +253,7 @@
 | `/sitemap.xml` | 保留原地址，从主网址清单单独生成一份合法 XML，包含全部已发期刊、首页、常青页及归档。排除错误页、镜像、别名、参数、片段和私有文件。`lastmod` 只使用能证明内容实质变化的日期，未知就省略。与实际 HTML 的 canonical 集合做双向比对。[站点地图指南](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) |
 | `/robots.txt` | 主域与 www 根目录返回可解析的纯文本，声明主域站点地图。检查 Edge、主机访问规则、响应头与页面指令，避免误拦公开正文及渲染资源。抽测 Googlebot、Bingbot、Baiduspider 和 OAI-SearchBot 的访问策略。OpenAI 的搜索与训练抓取分开配置，本次不擅自变更训练授权。[OpenAI 抓取说明](https://developers.openai.com/api/docs/bots/) |
 | `/rss.xml` | 首页和期刊 head 声明订阅入口。按实际期序输出完整可见内容，以主网址为稳定 GUID，使用绝对原文与图片链接。校验 XML 转义、中文、日期与时区、同一期更新不重复、纯手记与旧期缺日期 |
-| `/llms.txt` | 按[公开提案](https://llmstxt.org/)提供简短刊物介绍、归档、两篇常青页、近期周刊和 RSS 的绝对链接。自动验证链接和期序。它是辅助入口，Google 的[生成式搜索指引](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide)强调公开可抓取内容与常规 SEO。无需另开一套可能泄漏草稿和备用导读的原始 Markdown 镜像 |
+| `/llms.txt` | 按[公开提案](https://llmstxt.org/)提供简短刊物介绍、归档、近期周刊和 RSS 的绝对链接。自动验证链接和期序。它是辅助入口，Google 的[生成式搜索指引](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide)强调公开可抓取内容与常规 SEO。无需另开一套可能泄漏草稿和备用导读的原始 Markdown 镜像 |
 | Pagefind | 在实际输出目录生成索引，每个目标页显式标记正文范围，排除重复导航、页脚、跳转页和 404。首次搜索再加载。用中文词、英文标识、个人评论、旧刊名及无结果样例验证命中页、片段和高亮。搜索不可用时可按归档继续阅读 |
 
 ### 3.5 体验与效果基线

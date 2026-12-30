@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import {
   articleIdentity, isFooterHeading, issueMarkdown as markdown,
-  requireThat, dateTime, readFrontmatter, verifyCover, verifyIllustrations, webUrl,
+  requireThat, dateTime, readFrontmatter, verifyCover, verifyIllustrations, webUrl, wechatInvite,
 } from "./issue-input.mjs";
 
 const escape = markdown.utils.escapeHtml;
@@ -23,6 +23,7 @@ const issuePattern = /^\d{4}\/phase-[1-9]\d*$/;
  * @property {string} summary
  * @property {string} title
  * @property {string} [headline]
+ * @property {boolean} [communityInvite]
  */
 
 function splitBlocks(tokens) {
@@ -335,11 +336,18 @@ function parseIssue(source) {
   const footer = blocks.findIndex(block => block[0].type === "heading_open" && block[0].tag === "h2" &&
     isFooterHeading(inlineText(childrenOf(block)).trim()));
   let footerLine;
+  let communityInvite = false;
   if (footer !== -1) {
     footerLine = blocks[footer][0].map[0] + offset;
+    // Only the known invitation opts into the template. Never render free-form footer text.
+    const image = standalonePicture(blocks[footer + 2]);
+    communityInvite = blocks[footer][1]?.content.trim() === wechatInvite.heading &&
+      blocks[footer + 1]?.[0].type === "paragraph_open" &&
+      blocks[footer + 1][1]?.content.trim() === wechatInvite.note &&
+      !image?.href && image?.picture.attrGet("src") === wechatInvite.original;
     blocks.length = footer;
   }
-  return { title, metadata, env, blocks, offset, footerLine };
+  return { title, metadata, env, blocks, offset, footerLine, communityInvite };
 }
 
 function detachCover(blocks) {
@@ -393,7 +401,8 @@ export async function readSubmission(source, options) {
     requireThat(issuePattern.test(key), "无效期号，使用 YYYY/phase-N");
     requireThat(typeof root === "string" && isAbsolute(root), "稿件根目录须为绝对路径");
     const releaseTime = dateTime(date, "拟发刊日");
-    const { title, metadata, env, blocks, offset } = parseIssue(source);
+    const { title, metadata, env, blocks, offset, communityInvite } = parseIssue(source);
+    if (communityInvite) result.communityInvite = true;
     result.title = title;
     const cover = detachCover(blocks);
     const { sections, count } = parseSections(blocks, key, offset);

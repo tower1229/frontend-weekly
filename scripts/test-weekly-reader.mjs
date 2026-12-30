@@ -16,8 +16,6 @@ const years = publishedYears(published)
 const submissionUrl = 'https://github.com/tower1229/frontend-weekly/issues/new?template=submission.yml'
 const navigation = [
   ['历史归档', '/archive.html'],
-  ['英文文档阅读套装', '/tools.html'],
-  ['0元建站方案', '/program.html'],
   ['前端博客', 'https://refined-x.com/'],
   ['在线绘制架构图', 'https://www.processon.com/i/5a570b3be4b05a8ff2f93201'],
   ['投稿', submissionUrl],
@@ -37,7 +35,7 @@ async function screenshot(page, name, fullPage = false) {
 
 async function checkLayout(page) {
   const publicPages = ['/', latest, '/archive.html', '/tools.html', '/program.html']
-  for (const width of [1440, 820, 768, 390, 375, 195]) {
+  for (const width of [1440, 820, 768, 390, 375, 320, 195]) {
     await page.setViewportSize({ width, height: 850 })
     for (const path of publicPages) {
       await visibleLayout(page, path)
@@ -49,6 +47,16 @@ async function checkLayout(page) {
     }
     await page.goto('/')
     const nav = page.getByRole('navigation', { name: '主导航' })
+    assert.equal(await nav.getByRole('link').count(), navigation.length)
+    if (width >= 320 && width <= 760) {
+      const boxes = await nav.locator('a').evaluateAll(links => links.map(link => {
+        const { top, width, height } = link.getBoundingClientRect()
+        return { top, width, height }
+      }))
+      assert.equal(new Set(boxes.map(box => box.top)).size, 1, `${width}px 主导航应在同一行`)
+      assert(boxes.every(box => box.width >= 44 && box.height >= 44), `${width}px 点按区域不足`)
+      assert((await page.locator('.site-header').boundingBox()).height <= 130, `${width}px 刊头过高`)
+    }
     for (const [name, href] of navigation) {
       const link = nav.getByRole('link', { name, exact: true })
       assert(await link.isVisible(), `${width}px 的入口不可见：${name}`)
@@ -91,6 +99,41 @@ async function checkLayout(page) {
   await screenshot(page, '07-已发当期桌面', true)
 }
 
+async function checkCommunity(page) {
+  await page.setViewportSize({ width: 320, height: 680 })
+  await visibleLayout(page, '/')
+  for (const [id, name, file] of [['微信群', '微信加群', 'weekly-wechat'], ['qq-群-361917044', 'QQ 加群', 'weekly-qq']]) {
+    const trigger = page.locator('#' + id)
+    await trigger.focus()
+    await trigger.press('Enter')
+    const dialog = page.getByRole('dialog', { name })
+    const image = dialog.getByRole('img')
+    assert.equal(await image.getAttribute('src'), '/img/a/' + file + '.png')
+    await image.evaluate(img => img.decode())
+    assert.equal(await dialog.getByRole('link').getAttribute('href'), await trigger.getAttribute('href'))
+    await dialog.getByRole('button', { name: '关闭' }).click()
+    assert(await trigger.evaluate(link => link === document.activeElement))
+  }
+  await visibleLayout(page, sample)
+  const button = page.getByRole('button', { name: '放大微信加群二维码' })
+  const code = button.locator('img')
+  await code.scrollIntoViewIfNeeded()
+  const src = await code.evaluate(async img => {
+    await img.decode()
+    return new URL(img.currentSrc).pathname
+  })
+  assert.equal(src, '/img/a/weekly-wechat.png')
+  const box = await code.boundingBox()
+  assert.equal(box.width, box.height)
+  assert(box.x >= 0 && box.x + box.width <= 320)
+  await button.press('Enter')
+  const zoom = page.getByRole('dialog', { name: '微信加群' })
+  assert((await zoom.getByRole('img').boundingBox()).width > box.width)
+  await page.keyboard.press('Escape')
+  await zoom.waitFor({ state: 'hidden' })
+  assert(await button.evaluate(element => element === document.activeElement))
+}
+
 async function checkBookmarks(browser, page) {
   for (const year of years) {
     await page.goto(`/#archive-${year}`, { waitUntil: 'commit' })
@@ -107,6 +150,9 @@ async function checkBookmarks(browser, page) {
   const context = await localContext(browser, directory, { javaScriptEnabled: false })
   try {
     const offline = await context.newPage()
+    await offline.goto(sample + '#加群交流')
+    assert(await offline.locator('.community-invite img').isVisible())
+    assert.equal(await offline.locator('.community-invite button').count(), 0)
     for (const year of years) {
       await offline.goto(`/#archive-${year}`)
       const link = offline.getByRole('link', { name: `进入 ${year} 年归档` })
@@ -375,6 +421,7 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await checkLayout(page)
+  await checkCommunity(page)
   await checkBookmarks(browser, page)
   await checkArchive(browser, page)
   await checkTheme(page)

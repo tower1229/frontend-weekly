@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import MarkdownIt from 'markdown-it'
 import { load } from 'cheerio'
+import { wechat } from './community.ts'
 import type { Guide } from './types'
 
 const md = new MarkdownIt({ html: false, linkify: true })
@@ -74,10 +75,25 @@ function retireClosingNotice($: ReturnType<typeof load>) {
   else notice.remove()
 }
 
+// Keep the original image URL, wording and fragment, including in the feed.
+function formatCommunityInvite($: ReturnType<typeof load>) {
+  const heading = $.root().children('h2#加群交流')
+  const note = heading.next('p')
+  const code = note.next('p')
+  const image = code.children('img:only-child')
+  if (heading.html() !== wechat.heading || note.html() !== wechat.note ||
+    image.attr('src') !== wechat.original || code.text().trim()) return false
+
+  image.attr({ alt: '微信加群二维码', srcset: wechat.code, width: '164', height: '164', loading: 'lazy' })
+  heading.add(note).add(code).wrapAll('<section class="community-invite" data-pagefind-ignore></section>')
+  return true
+}
+
 export function legacyIssue(key: string, source: string) {
   if (key === '2018/2018-03-19') source = '# 前端周刊：2018-03-19\n\n' + source
   const { $, anchors } = renderLegacy(key, source)
   retireClosingNotice($)
+  const communityInvite = formatCommunityInvite($)
   const title = $('h1').first().text().trim()
   if (!title) throw new Error('旧稿缺少标题 ' + key)
   $('h1').first().remove()
@@ -122,7 +138,7 @@ export function legacyIssue(key: string, source: string) {
   })
   const headline = special.get(key) ?? headlines[0] ?? title
   const summary = special.get(key) ?? (leadText || headlines.slice(1, 4).join(' · ') || topics.join(' · ') || headline)
-  return { title, cover, anchors, html: $.html(), topics, headlines, headline, summary }
+  return { title, cover, anchors, html: $.html(), topics, headlines, headline, summary, communityInvite }
 }
 
 const guideDescriptions = {

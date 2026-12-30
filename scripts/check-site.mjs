@@ -14,6 +14,7 @@ import { illustrationReferences } from './issue-input.mjs'
 import { fontAudit } from './check-reader-fonts.mjs'
 
 const baseline = JSON.parse(readFileSync(new URL('../docs/astro-migration-baseline.json', import.meta.url)))
+const sponsor = JSON.parse(readFileSync(new URL('../src/home-sponsor.json', import.meta.url)))
 const { origin, mediaOrigin } = baseline.source
 const editions = readEditions()
 const paths = canonicalPaths(editions)
@@ -278,9 +279,20 @@ let compatible = 0
 let indexed = 0
 for (const path of expectedPages) {
   const $ = load(get(path))
+  const showSponsor = path === '/index.html' && Boolean(sponsor.href.trim())
+  assert.equal($('.home-sponsor').length, Number(showSponsor), path + ' sponsor placement')
+  if (showSponsor) {
+    const link = $('.home-lead + .home-sponsor[data-pagefind-ignore] a')
+    assert.equal(link.attr('href'), sponsor.href.trim())
+    assert.equal(link.attr('rel'), 'sponsored noopener noreferrer')
+    assert.equal(link.find('.sponsor-label').text(), '广告')
+    assert.equal(link.find('strong').text().trim(), sponsor.title.trim())
+  }
   if (!aliases.includes(path)) {
     await fonts.checkPage(path, $)
     for (const container of ['.site-nav', '.site-footer']) {
+      const retired = $(container).find('a[href="/tools.html"], a[href="/program.html"]')
+      assert.equal(retired.length, 0, `${path} ${container} still promotes retired guides`)
       const link = $(`${container} a[href="${submissionUrl}"]`)
       assert.equal(link.length, 1, `${path} ${container} submission link`)
       assert.equal(link.text().trim(), '投稿')
@@ -372,6 +384,7 @@ assert.equal(descriptions.size, primary.size, 'Duplicate SEO descriptions')
 const sitemap = load(get('sitemap.xml'), { xml: true })
 unique(sitemap('loc').map((_, node) => sitemap(node).text()).get(), primary, 'Sitemap canonical URLs')
 assert(get('robots.txt').includes('Sitemap: ' + origin + '/sitemap.xml'))
+assert.doesNotMatch(get('llms.txt'), /\/(?:tools|program)\.html/)
 for (const [, url] of get('llms.txt').matchAll(/\]\((https?:\/\/[^)]+)\)/g)) {
   assert(primary.has(url) || url === origin + '/rss.xml', 'Unknown llms.txt URL ' + url)
 }

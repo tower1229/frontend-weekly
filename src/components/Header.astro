@@ -11,10 +11,8 @@ interface Props {
 const { showSearch, isHome } = Astro.props;
 const links = [
   { label: '历史归档', href: '/archive.html' },
-  { label: '英文文档阅读套装', href: '/tools.html' },
-  { label: '0元建站方案', href: '/program.html' },
   { label: '前端博客', href: 'https://refined-x.com/', external: true },
-  { label: '在线绘制架构图', href: 'https://www.processon.com/i/5a570b3be4b05a8ff2f93201', external: true },
+  { label: '在线绘制架构图', short: '架构图', href: 'https://www.processon.com/i/5a570b3be4b05a8ff2f93201', external: true },
   { label: '投稿', href: 'https://github.com/tower1229/frontend-weekly/issues/new?template=submission.yml', external: true },
 ];
 ---
@@ -52,14 +50,16 @@ const links = [
     </div>
   </div>
   <nav class="site-nav" aria-label="主导航">
-    {links.map(({ label, href, external }) => (
+    {links.map(({ label, short, href, external }) => (
       <a
         href={href}
+        aria-label={short ? label : undefined}
         target={external ? '_blank' : undefined}
         rel={external ? 'noopener noreferrer' : undefined}
         aria-current={Astro.url.pathname === href ? 'page' : undefined}
       >
-        {label}{external && <Icon name="external" size={13} />}
+        {short ? <><span class="nav-full">{label}</span><span class="nav-short">{short}</span></> : label}
+        {external && <Icon name="external" size={13} />}
       </a>
     ))}
   </nav>

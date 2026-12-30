@@ -24,6 +24,7 @@ export interface Issue {
   html: string
   anchors: string[]
   legacy: boolean
+  communityInvite?: boolean
 }
 
 export interface Guide {

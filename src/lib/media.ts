@@ -6,6 +6,7 @@ import legacy from '../../content/legacy-media.json'
 import { illustrationReferences } from '../../scripts/issue-input.mjs'
 import type { Cover } from './types'
 import { issues, root } from './publication'
+import { wechat, qq } from './community'
 
 const contentTypes: Record<string, string> = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
@@ -40,7 +41,7 @@ export function coverSources(cover: Cover, compact = false) {
 }
 
 export async function publicMedia() {
-  const allowed = new Set(Object.keys(existing))
+  const allowed = new Set([...Object.keys(existing), wechat.code, qq.code])
   for (const issue of await issues()) {
     if (issue.cover) {
       for (const width of widthsFor(issue.cover)) allowed.add(coverThumbnail(issue.cover.src, width))

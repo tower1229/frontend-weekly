@@ -73,6 +73,21 @@ test("空稿、封面、元数据、标题、链接地址、图片说明和通�
   assert.doesNotMatch(result.html, /页尾不收录|摄影师|图注|靛蓝海湾/);
 });
 
+test("仅标准微信邀请启用加群展示，页尾不进入正文或选文计数", async () => {
+  const body = entry("选文", "one");
+  const invite = "## 加群交流\n\n添加好友，备注“加群”\n\n![refned_x](/img/a/refined-x.jpg)";
+  const baseline = await inspect(draft(body));
+  for (const footer of [invite, "", invite.replace("加群交流", "前端周刊"),
+    invite.replace("添加好友", "其他文字"), invite.replace("refined-x", "other")]) {
+    const result = await inspect(draft(body + "\n\n" + footer));
+    assert.equal(result.status, "ready");
+    assert.equal(Boolean(result.communityInvite), footer === invite);
+    assert.equal(result.html, baseline.html);
+    assert.equal(result.count, baseline.count);
+    assert.equal(result.characters, baseline.characters);
+  }
+});
+
 test("有效 hold 先暂缓，元数据类型不符和解析错误需修稿", async () => {
   for (const body of ["", "字".repeat(100), entry("选文", "one")]) {
     const held = await inspect(draft(body, { frontmatter: "---\nhold: true\n---", cover: "" }));
