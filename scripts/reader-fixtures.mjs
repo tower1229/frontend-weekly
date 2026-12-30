@@ -97,7 +97,7 @@ export async function createFixtures(directory) {
       body,
     ].join('\n\n')
     const result = await readSubmission(source, { key: '2026/phase-99', root: project, date: '2026-12-28' })
-    assert.equal(result.status, 'ready', `独立样例 ${name}：${result.reason}`)
+    assert.equal(result.status, result.count >= 7 ? 'ready' : 'deferred', `独立样例 ${name}：${result.reason}`)
     const $ = load(shell)
     // Keep the compiled layout and scripts, never the issue's synopsis or font subset.
     $('head meta:not([charset],[name=viewport]), link[rel=canonical], script[type="application/ld+json"], style[data-weekly-serif]').remove()

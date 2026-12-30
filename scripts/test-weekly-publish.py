@@ -84,13 +84,13 @@ class Lifecycle(unittest.TestCase):
         out.mkdir(parents=True)
         (out/'release.zip').write_bytes(b'fixture')
         (out/'candidate').mkdir()
-        (out/'candidate/weekly-release.json').write_bytes(b'fixture')
+        p.save(out/'candidate/weekly-release.json',{'entryCount':7})
         for name in ('inventory.json','weekly-edge.json'):p.save(out/name,{})
         p.save(self.inputs/'previous.json',{})
         self.target=root/'archive'
         self.target.mkdir()
         p.save(self.target/'weekly-edge.json',{})
-        self.selection=dict(mode='weekly',provider='aliyun',base=BASE,head=HEAD,commit=C,issue=ISSUE,count=0,
+        self.selection=dict(mode='weekly',provider='aliyun',base=BASE,head=HEAD,commit=C,issue=ISSUE,count=7,
                             previous=OLD,date='2027-01-04')
         p.save(self.inputs/'selection.json',self.selection)
         self.args=SimpleNamespace(actions_dir=self.inputs,proof=PROOF,used_mib=90,migrate=None,
@@ -155,6 +155,15 @@ class Lifecycle(unittest.TestCase):
             self.live.return_value=(p.direct.digest(current.read_bytes()),p.read(current))
         self.args.previous_marker=self.selection['previous']
         p.save(self.inputs/'selection.json',self.selection)
+
+    def test_ordinary_update_cannot_add_a_site_code(self):
+        self.prepare_manual_candidate('technical')
+        self.inventory['edge'].append(['img/a/weekly-qq.png',12,OLD])
+        p.save(self.out/'inventory.json',self.inventory)
+        with self.assertRaisesRegex(ValueError,'技术发布不能更改原图'):
+            p.execute(self.args,{})
+        for action in (self.git,self.archive,self.publish,self.next_draft):
+            action.assert_not_called()
 
     def test_edge_technical_updates_both_refs_without_draft_or_aliyun(self):
         self.prepare_manual_candidate('technical')
@@ -292,6 +301,16 @@ class Lifecycle(unittest.TestCase):
         self.git.assert_not_called()
         self.publish.assert_not_called()
         self.finalize.assert_not_called()
+
+    def test_weekly_rejects_short_or_inconsistent_candidate_before_writes(self):
+        for selected, rendered in [(0,0),(1,1),(6,6),(True,7),(7,6),(7,8),(7,None)]:
+            with self.subTest(selected=selected, rendered=rendered):
+                p.save(self.inputs/'selection.json',dict(self.selection,count=selected))
+                p.save(self.inputs/'out/candidate/weekly-release.json',{'entryCount':rendered})
+                with self.assertRaisesRegex(ValueError,'有效推荐|候选篇数'):
+                    p.execute(self.args,{})
+                for action in (self.git,self.publish,self.next_draft,self.archive):
+                    action.assert_not_called()
 
     def test_edge_release_never_uses_aliyun_or_signer(self):
         os.environ['WEEKLY_TARGET']='edge'

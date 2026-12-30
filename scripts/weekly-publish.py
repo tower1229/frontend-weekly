@@ -246,20 +246,18 @@ def check_weekly_state(selection,refs,*,advanced=False):
     require(os.environ.get('GITHUB_EVENT_NAME')=='schedule' and os.environ.get('GITHUB_REF')=='refs/heads/master'
             and os.environ.get('GITHUB_RUN_ATTEMPT')=='1' and os.environ.get('WEEKLY_PUBLISH_ENABLED')=='true',
             '仅允许已启用的周一定时首次执行')
+    m.require_weekly_count(selection.get('count'))
     require(m.monday(datetime.now(m.BJT)) and today()==selection['date'],'已跨过拟发刊周一')
     require(selection['base']==os.environ.get('GITHUB_SHA'),'受信默认分支已变化')
     expected=(selection['commit'],selection['commit']) if advanced else (selection['head'],selection['base'])
     require(refs==expected,'远端分支发生变化，需核对上次发布记录')
 
 
-def check_capacity(folder,previous_path,digest,report,prior_backup):
+def check_capacity(folder,previous_path,digest,report,prior_backup,selection):
     path = folder/'release.zip'
     old, new = read(previous_path), read(folder/'inventory.json')
     if report['mode']=='technical':
-        def originals(inv):
-            return {(n,length,h) for n,length,h in inv['edge']
-                    if n.startswith('img/') and not n.startswith('img/previews/')}
-        require(originals(old)==originals(new),'技术发布不能更改原图或加入新插图')
+        technical.check_originals(old,new,selection)
     if report['provider']=='edge' and report['mode']!='standby':
         continuity(old,new,path.stat().st_size)
         report.update(files=len(new['edge']),zip_bytes=path.stat().st_size)
@@ -367,10 +365,15 @@ def execute(args,report):
     folder=inputs/'out'
     hydrate(folder)
     digest=m.validate(folder,issue,commit)
-    public_hash=direct.digest((folder/'candidate/weekly-release.json').read_bytes())
+    marker_path=folder/'candidate/weekly-release.json'
+    if selection['mode']=='weekly':
+        actual=read(marker_path).get('entryCount')
+        m.require_weekly_count(actual)
+        require(actual==count,'候选篇数与核稿不符')
+    public_hash=direct.digest(marker_path.read_bytes())
     if standby:
         require(live(inventory=read(folder/'inventory.json'))[0]==public_hash,'待机同步候选与当前 Edge 正式版本不符')
-    check_capacity(folder,previous_path,digest,report,previous_backup)
+    check_capacity(folder,previous_path,digest,report,previous_backup,selection)
     report['archive_sha256']=digest
     if args.preflight:
         report.update(status='preflight_ok')

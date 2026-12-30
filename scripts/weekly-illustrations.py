@@ -79,16 +79,26 @@ def input_manifest(master, head, root):
     drafts = []
     covers = []
     files = {}
+    invalid = []
     for metadata, raw_name in zip(records[::2], records[1::2], strict=True):
         filename = raw_name.decode('utf-8')
         fields = metadata.decode('ascii').split()
-        require(len(fields) == 5 and fields[0] == ':000000' and fields[1] == '100644' and fields[4] == 'A',
-                '仅接收新增普通文件：' + repr(filename))
+        if len(fields) != 5 or fields[0:2] != [':000000', '100644'] or fields[4] != 'A':
+            invalid.append(filename)
+            continue
         if re.fullmatch(ISSUE + r'\.md', filename):
             drafts.append(filename)
         elif re.fullmatch(COVER, filename):
             covers.append(filename)
         files[filename] = fields[3]
+    allowed = set(drafts + covers)
+    if len(drafts) == 1:
+        pattern = 'public/' + NAMESPACE + re.escape(drafts[0][:-3]) + '/' + IMAGE
+        allowed.update(name for name in files if re.fullmatch(pattern, name))
+    extra = sorted(set(files) - allowed)
+    if invalid or extra:
+        raise ValueError('dev 有未审核的非稿件改动，仅接收新增普通文件：' +
+                         json.dumps(sorted(invalid + extra), ensure_ascii=False))
     require(len(drafts) <= 1, '存在多个候选期刊')
     require(drafts, '缺少唯一下一期稿件')
     require(len(covers) <= 1, 'dev 有未审核的非稿件改动：存在多个新增封面')
@@ -111,9 +121,6 @@ def input_manifest(master, head, root):
         del files[cover]
     if not files:
         return issue, []
-    pattern = 'public/' + NAMESPACE + re.escape(issue) + '/' + IMAGE
-    for name in files:
-        require(re.fullmatch(pattern, name), 'dev 有未审核的非稿件改动：' + repr(name))
 
     prior = git(root, 'ls-tree', '-r', '-z', master, '--', 'public/img')
     reserved.update(row.split(b'\t', 1)[0].split()[2].decode('ascii') for row in prior.split(b'\0') if row)
@@ -228,7 +235,10 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path)
     parser.add_argument('--artifact', type=Path)
     args = parser.parse_args()
-    selected_issue = check_inputs(args.master, args.head, root=args.root)
+    try:
+        selected_issue = check_inputs(args.master, args.head, root=args.root)
+    except (ValueError, subprocess.CalledProcessError) as exc:
+        parser.exit(1, json.dumps({'status': 'blocked', 'reason': str(exc)}, ensure_ascii=False) + '\n')
     result = {'issue': selected_issue}
     if args.artifact:
         result['illustrations'] = check_artifact(args.master, args.head, selected_issue, args.artifact, root=args.root)

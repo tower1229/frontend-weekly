@@ -22,11 +22,13 @@ class Monday(unittest.TestCase):
             with self.assertRaises(ValueError): m.check_order('2026/phase-4',issue)
 
     def test_editorial(self):
-        for status,count in [('ready',0),('ready',1),('deferred',0),('error',0)]:
+        for status,count in [('ready',0),('ready',1),('ready',6),('ready',7),('ready',8),('deferred',0),('deferred',6),('error',0)]:
             result={'status':status,'count':count,'characters':180,'reason':'fixture'}
             response=SimpleNamespace(returncode=int(status=='error'),stdout=json.dumps(result))
             with patch.object(m.subprocess,'run',return_value=response) as run:
-                if status=='error':
+                if status=='ready' and count<7:
+                    with self.assertRaisesRegex(ValueError,'至少需要 7'): m.editorial('2027/phase-1','2027-01-04')
+                elif status=='error':
                     with self.assertRaisesRegex(ValueError,'fixture'): m.editorial('2027/phase-1','2027-01-04')
                 else:
                     self.assertEqual(m.editorial('2027/phase-1','2027-01-04'),result)

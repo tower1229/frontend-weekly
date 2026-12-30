@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { load } from "cheerio";
 import sharp from "sharp";
-import { attribution, draft, entry, imageDirectory, link, makeCover, submissionFixture, title } from "./issue-fixtures.mjs";
+import { attribution, draft, entry, imageDirectory, link, makeCover, recommendations, submissionFixture, title } from "./issue-fixtures.mjs";
 
 const { inspect } = await submissionFixture();
 
@@ -25,21 +25,21 @@ function entries(html) {
   });
 }
 
-test("按一条导读或 60 个可见非空白字符核稿", async () => {
+test("手记与单条推荐只供预览，不以字数放行", async () => {
   const short = await inspect(draft("逗".repeat(59)));
   assert.equal(short.status, "deferred");
   assert.equal(short.count, 0);
   assert.equal(short.characters, 59);
 
   const long = await inspect(draft("逗".repeat(59) + "　🐋"));
-  assert.equal(long.status, "ready");
+  assert.equal(long.status, "deferred");
   assert.equal(long.count, 0);
   assert.equal(long.characters, 60);
   assert.match(long.html, /edition-note/);
-  assert.equal(long.cover.credit, attribution);
+  assert.equal(long.cover, undefined);
 
   const minimal = await inspect(draft(entry("选文", "one", "简")));
-  assert.equal(minimal.status, "ready");
+  assert.equal(minimal.status, "deferred");
   assert.equal(minimal.count, 1);
   assert.equal(minimal.characters, 1);
   assert.deepEqual(minimal.topics, []);
@@ -80,7 +80,7 @@ test("仅标准微信邀请启用加群展示，页尾不进入正文或选文�
   for (const footer of [invite, "", invite.replace("加群交流", "前端周刊"),
     invite.replace("添加好友", "其他文字"), invite.replace("refined-x", "other")]) {
     const result = await inspect(draft(body + "\n\n" + footer));
-    assert.equal(result.status, "ready");
+    assert.equal(result.status, "deferred");
     assert.equal(Boolean(result.communityInvite), footer === invite);
     assert.equal(result.html, baseline.html);
     assert.equal(result.count, baseline.count);
@@ -99,7 +99,7 @@ test("有效 hold 先暂缓，元数据类型不符和解析错误需修稿", as
     frontmatter: "---\nhold: false\nheadline: 本期选题\nsummary: 已确认的摘要\n" +
       "tags: [平台工具, 经验复盘, 平台工具]\n---",
   }));
-  assert.equal(active.status, "ready");
+  assert.equal(active.status, "deferred");
   assert.equal(active.headline, "本期选题");
   assert.equal(active.summary, "已确认的摘要");
   assert.deepEqual(active.topics, ["平台工具", "经验复盘"]);
@@ -127,11 +127,11 @@ test("有效 hold 先暂缓，元数据类型不符和解析错误需修稿", as
   assert.equal(unterminated.status, "error");
   assert.match(unterminated.reason, /缺少结束/);
   const bom = await inspect("\uFEFF" + draft(entry("选文", "one"), { frontmatter: "---\n# 空元数据\n---" }).replaceAll("\n", "\r\n"));
-  assert.equal(bom.status, "ready");
+  assert.equal(bom.status, "deferred");
 });
 
 test("跨年周内壁纸、摄影署名、实际格式与可解码性", async () => {
-  const content = entry("选文", "one");
+  const content = recommendations(7);
   const previousTuesday = makeCover({
     date: "20261229",
     href: "https://cn.bing.com/search?q=礁石&filters=HpDate%3A%2220261228_1600%22",
@@ -166,14 +166,14 @@ test("跨年周内壁纸、摄影署名、实际格式与可解码性", async ()
     const result = await inspect(draft(content, { cover }));
     assert.equal(result.status, "error", cover);
     assert.match(result.reason, reason, cover);
-    assert.equal(result.count, 1);
+    assert.equal(result.count, 7);
     assert.match(result.html, /edition-entry/);
     assert.equal(result.cover, undefined);
   }
 
   assert.match((await inspect(draft(content), { date: "2027-02-29" })).reason, /拟发刊日无效/);
   for (const body of ["记".repeat(60), entry("选文", "one")]) {
-    assert.match((await inspect(draft(body, { cover: "" }))).reason, /缺少当周必应封面/);
+    assert.equal((await inspect(draft(body, { cover: "" }))).status, "deferred");
   }
 });
 
@@ -195,7 +195,7 @@ test("短评与长评按栏稳定前置，四个形态只写一份公开正文",
   ].join("\n\n");
 
   const result = await inspect(draft(text));
-  assert.equal(result.status, "ready", result.reason);
+  assert.equal(result.status, "deferred", result.reason);
   assert.equal(result.count, 4);
   assert.deepEqual(result.topics, ["第一个主题", "第二个主题"]);
   assert.deepEqual(result.headlines, ["乙", "甲", "丁", "丙"]);
@@ -258,7 +258,7 @@ test("手记、项目、备忘、引用、代码和普通列表可与推荐混�
   ].join("\n\n"));
 
   const result = await inspect(source);
-  assert.equal(result.status, "ready", result.reason);
+  assert.equal(result.status, "deferred", result.reason);
   assert.equal(result.count, 2);
   assert.deepEqual(result.headlines, ["带评论", "无评论"]);
   assert.doesNotMatch(result.html, /隐藏备用导读|<script>/);
@@ -316,22 +316,21 @@ test("推荐分界错误指向原文标题，Markdown 多行导读与紧凑列�
     "- [下一篇](https://example.test/next)",
     "  > 一个清晰的导读。",
   ].join("\n")));
-  assert.equal(indented.status, "ready", indented.reason);
+  assert.equal(indented.status, "deferred", indented.reason);
   assert.equal(indented.count, 2);
   const $ = load(indented.html, null, false);
   assert.equal($(".edition-entry").first().find(".entry-intro p").length, 2);
 });
 
-test("纯手记、单条、全评和仅导读都强制要求当周封面", async () => {
+test("不足七篇的手记、单条、全评和仅导读不强制补图", async () => {
   const one = entry("甲", "a", "原导读", "短评");
   const two = entry("乙", "b", "另一个导读", "第一段。\n\n第二段。");
   const both = one + "\n\n" + two;
   for (const body of ["读".repeat(60), entry("甲", "a"), one, both]) {
     const good = await inspect(draft(body));
-    assert.equal(good.status, "ready");
+    assert.equal(good.status, "deferred");
     const blocked = await inspect(draft(body, { cover: "" }));
-    assert.equal(blocked.status, "error");
-    assert.match(blocked.reason, /缺少当周必应封面/);
+    assert.equal(blocked.status, "deferred");
   }
   const all = await inspect(draft(both));
   assert.deepEqual(all.headlines, ["甲", "乙"]);
@@ -353,7 +352,7 @@ test("去重按原文键，标题、栏目、评论编辑不改变推荐锚点",
   assert.match(both.reason, /只能收录一次/);
 
   const sameTitle = await inspect(draft(entry("同名", "a") + "\n\n" + entry("同名", "b")));
-  assert.equal(sameTitle.status, "ready");
+  assert.equal(sameTitle.status, "deferred");
   const [first, second] = entries(sameTitle.html);
   assert.notEqual(first.id, second.id);
   const differentIssue = await inspect(draft(entry("同名", "a")), { key: "2027/phase-2" });
@@ -364,7 +363,7 @@ test("静态 HTML 不执行稿件 HTML 和危险链接", async () => {
   const raw = "<script>alert(1)</script>\n\n" +
     "普通段落中的 [危险链接](javascript:alert%281%29)，也有 [正常链接](https://example.test/safe)。";
   const result = await inspect(draft(raw + "\n\n" + entry("选文", "one", "导读", "公开的 <b>作者原话</b>。")));
-  assert.equal(result.status, "ready");
+  assert.equal(result.status, "deferred");
   const $ = load(result.html, null, false);
   assert.equal($("script, b").length, 0);
   assert.equal($('a[href^="javascript:"]').length, 0);
@@ -409,7 +408,7 @@ test("只登记实际渲染的当期插图，解码 PNG、JPEG 与 WebP 并保�
   const artwork = images.map(({ path }) => `[![正文插图](${path})](${path})`);
   const content = [entry("文章"), ...artwork, textSample].join("\n\n");
   const result = await fixture.inspect(draft(content));
-  assert.equal(result.status, "ready", result.reason);
+  assert.equal(result.status, "deferred", result.reason);
   assert.deepEqual(result.illustrations, images);
   assert.equal(load(result.html)("img").length, 3);
   assert.doesNotMatch(result.html, /phase-2/);

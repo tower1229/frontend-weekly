@@ -35,7 +35,7 @@ async function loadIssue(record: Edition, preview = false): Promise<Issue> {
     const issue = legacyIssue(key, source)
     return { ...base, ...issue, cover: await dimensions(issue.cover), legacy: true }
   }
-  const parsed = await readSubmission(source, { key, root, date: date ?? new Date().toISOString().slice(0, 10) })
+  const parsed = await readSubmission(source, { key, root, preview, date: date ?? new Date().toISOString().slice(0, 10) })
   if (parsed.status !== 'ready' && !preview) throw new Error(key + ' · ' + parsed.reason)
   if (preview) console.log('[本地草稿]', key, parsed.status, parsed.reason)
   const { html, title, headlines, summary, topics, cover, communityInvite } = parsed

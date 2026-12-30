@@ -58,7 +58,8 @@ export async function serveAsset(asset: string) {
   const width = thumbWidths.find(size => size !== 640 && asset.startsWith(widthPrefix(size))) ?? 640
   const prefix = widthPrefix(width)
   const path = thumbnail ? '/img/' + asset.slice(prefix.length, -'.webp'.length) : asset
-  const dest = join(root, 'public', path)
+  const community = path === wechat.code || path === qq.code
+  const dest = join(root, community ? 'src/assets' : 'public', path)
   if (await realpath(dest) !== dest) throw new Error('只允许使用常规媒体文件 ' + path)
   const data = await readFile(dest)
   if (existing[path] && createHash('sha256').update(data).digest('hex') !== existing[path]) {

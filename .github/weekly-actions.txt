@@ -8,13 +8,14 @@
 2. 明确设置仓库变量 WEEKLY_TARGET，取值 edge 或 aliyun。旧站未配置时兼容 aliyun。变化必须与双域实际指向一致，切换前后都做只读核验。技术发布或切换域名时保持停发。
 3. 受保护的 weekly-production 环境只允许 master。维护者核实分支允许受信工作流普通原子快进。edge 不读取签名材料、不上传阿里云。aliyun 需要该环境的 WEEKLY_SIGNING_KEY 多行 PEM。按安全渠道保管，不打印、提交或写入制品。WEEKLY_ALIYUN_HOST 仅在已经核验独立维护域的情况下填写。
 4. 阿里云按预检和实际接收时重新计算的容量阻断投递，保留 10 MiB 余量，包含上次受管备份和本次临时副本。核对控制台的实际计费口径。双域验收后只保留一份受管回滚副本。
-5. 在默认分支 master 手动运行工作流。检查目标、writer_ready、当前页面及稿件结果。手动入口只读，不能证明将来的推送权限、云端构建或本期实际签发。草稿未配必应图时须补图后再验。
+5. 在默认分支 master 手动运行工作流。检查目标、writer_ready、当前页面及稿件结果。手动入口只读，不能证明将来的推送权限、云端构建或本期实际签发。稿件达到篇数要求后，缺必应图时须补图后再验。
 6. 取得恢复授权后才可开启 WEEKLY_PUBLISH_ENABLED。停用时改回 false 并另查在途运行。
 
 常规执行
 
 - 北京时间周一 08:30 计划运行。只有定时事件首次运行、开关开启、日期有效、两次独立重建一致才进入写入作业。延迟跨日、重跑、分支或回执发生变化均停止。
-- dev 对 master 只允许唯一的下一期 Markdown、本期必应封面及本期目录下有引用的插图。按 AGENTS.md 核稿，hold 或内容不够就顺延。
+- dev 对 master 只允许唯一的下一期 Markdown、本期必应封面及本期目录下有引用的插图。从 2027 年第 1 期起，hold 或少于 7 篇去重且有导读的推荐均顺延，不建下期。达标后核验当周必应图。周一选择、独立重建、意图、写入前统一使用 scripts/weekly-policy.json。技术更新和待机追平沿用已发期。
+- 投稿前先更新远端引用，再用 python3 -B scripts/weekly-illustrations.py $(git rev-parse origin/master origin/dev) 检查范围。该命令仅检查本地 Git 对象，失败时列出违规路径。weekly-inbox.mjs plan 同时报告 origin/master 到试排基线的 releaseScope。已有技术更新阻断发刊，独立核验过的纯稿件提交仍可继续。
 - 保留 weekly-input、weekly-intent，再普通原子快进 master 和 dev。验证 Edge 的同提交构建和新旧媒体。aliyun 路径另投递一次。按选定目标逐域核对文件、历史链接、年份入口、缺页和浏览器。两域通过后，阿里云确认备份轮换，再仅在 dev 添加下一期空稿。
 - 通过 deploy.yml 按已验收的同一提交生成 Pages 镜像，实际验证子路径和搜索。镜像失败时单独修复镜像。
 

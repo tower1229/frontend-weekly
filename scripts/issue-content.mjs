@@ -4,7 +4,10 @@ import {
   articleIdentity, isFooterHeading, issueMarkdown as markdown,
   requireThat, dateTime, readFrontmatter, verifyCover, verifyIllustrations, webUrl, wechatInvite,
 } from "./issue-input.mjs";
+import policy from "./weekly-policy.json" with { type: "json" };
 
+const minimum = policy.minimumRecommendations;
+requireThat(Number.isSafeInteger(minimum) && minimum > 0, "发刊篇数规则无效");
 const escape = markdown.utils.escapeHtml;
 const issuePattern = /^\d{4}\/phase-[1-9]\d*$/;
 
@@ -389,7 +392,7 @@ export function issueEditLayout(source) {
 
 /**
  * @param {string} source
- * @param {{ key: string, root: string, date: string }} options
+ * @param {{ key: string, root: string, date: string, preview?: boolean }} options
  * @returns {Promise<Submission>}
  */
 export async function readSubmission(source, options) {
@@ -417,8 +420,8 @@ export async function readSubmission(source, options) {
     result.summary = metadata.summary ?? [...text.replace(/\s+/g, " ").trim()].slice(0, 150).join("");
     if (metadata.headline) result.headline = metadata.headline;
 
-    if (metadata.hold || (!count && result.characters < 60)) {
-      if (cover) {
+    if (metadata.hold || count < minimum) {
+      if (options.preview && cover) {
         // Deferred drafts can preview a valid cover without making it a publication requirement.
         try {
           result.cover = await verifyCover(cover, root, releaseTime);
@@ -428,7 +431,7 @@ export async function readSubmission(source, options) {
         }
       }
       result.status = "deferred";
-      result.reason = metadata.hold ? "Frontmatter 标记 hold: true，本周暂缓" : "暂无带导读的推荐且短篇正文不足 60 字，顺延";
+      result.reason = metadata.hold ? "Frontmatter 标记 hold: true，本周暂缓" : `本期有 ${count} 篇有效推荐，不足 ${minimum} 篇，顺延`;
       return result;
     }
 

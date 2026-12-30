@@ -1,4 +1,5 @@
 """Fast-forward release tests using only an isolated Git repository and local remote."""
+from hashlib import sha256
 import importlib
 import os
 from pathlib import Path
@@ -106,6 +107,63 @@ class Technical(unittest.TestCase):
         dev = self.commit('unreviewed code')
         with self.assertRaises(ValueError):
             t.prepare_refs(self.base,dev,self.update)
+
+    def test_only_exact_reviewed_site_codes_can_join_originals(self):
+        self.git('switch','-q','dev')
+        codes = []
+        for name in ['img/a/weekly-wechat.png', 'img/a/weekly-qq.png']:
+            data = b'\x89PNG\x00' + name.encode() + b'\r\n'
+            path = self.root/'public'/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(data)
+            codes.append([name,len(data),sha256(data).hexdigest()])
+        site = self.commit('original site codes')
+        cover = ['img/bing/20261228.jpg',100,'a'*64]
+        previous = dict(commit=self.base,edge=[cover])
+        record = dict(mode='technical',provider='edge',base=self.base,commit=self.update,site_import=site)
+        def check(rows, **changes):
+            t.check_originals(previous,dict(commit=self.update,edge=rows),dict(record,**changes))
+
+        with patch.object(t,'SITE_BASE',self.base),patch.object(t,'SITE_CHANGE',site), \
+                patch.dict(os.environ,WEEKLY_SITE_IMPORT=site):
+            rows = [cover,*codes]
+            check(rows)
+            for invalid in (codes, rows[:-1], rows+[codes[0]], rows+[['img/issues/other.png',1,'a'*64]],
+                            [cover,codes[0],[codes[1][0],codes[1][1],'b'*64]],
+                            [[cover[0],cover[1]+1,cover[2]],*codes]):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    check(invalid)
+            for change in [dict(provider='aliyun'),dict(mode='weekly'),dict(site_import=None),
+                           dict(site_import=self.head),dict(base=self.head),dict(commit=site)]:
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    check(rows,**change)
+            with patch.dict(os.environ,WEEKLY_SITE_IMPORT=''), self.assertRaises(ValueError):
+                check(rows)
+
+    def test_explicit_site_import_keeps_later_draft_and_rejects_other_changes(self):
+        self.git('switch','-q','dev')
+        self.save('src/styles.css','body { color: black; }')
+        site=self.commit('site')
+        self.save(DRAFT,'# Newer draft with another submission')
+        head=self.commit('later contribution')
+        with self.assertRaises(ValueError):
+            t.prepare_refs(self.base,head,self.update)
+        with patch.object(t,'SITE_BASE',self.base),patch.object(t,'SITE_CHANGE',site), \
+                patch.dict(os.environ,WEEKLY_SITE_IMPORT=site):
+            merged=t.prepare_refs(self.base,head,self.update)
+            self.assertEqual(merged,t.prepare_refs(self.base,head,self.update))
+            self.assertEqual(self.git('rev-parse',merged+'^1'),head)
+            self.assertEqual(self.git('rev-parse',merged+'^2'),self.update)
+            self.assertEqual(self.git('diff','--name-only',self.update,merged),DRAFT)
+            self.assertEqual(self.git('diff','--name-only',head,merged,'--',DRAFT),'')
+            self.assertEqual(p.remote(),self.refs)
+            self.save('other.py','unapproved')
+            extra=self.commit('extra')
+            with self.assertRaisesRegex(ValueError,'other.py'):
+                t.prepare_refs(self.base,extra,self.update)
+            self.save('src/styles.css','body { color: red; }')
+            with self.assertRaisesRegex(ValueError,'已变化'):
+                t.prepare_refs(self.base,self.commit('changed'),self.update)
 
     def test_remote_schedule_and_target_must_be_frozen(self):
         with self.assertRaises(ValueError):

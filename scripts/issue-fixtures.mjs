@@ -26,6 +26,10 @@ export function entry(title, path = title, intro = "这是一段公开的客观�
   return ["- [" + title + "](https://example.test/" + path + ")", comments, "> " + intro].filter(Boolean).join("\n\n");
 }
 
+export function recommendations(count) {
+  return Array.from({ length: count }, (_, index) => entry("推荐 " + index, "article-" + index)).join("\n\n");
+}
+
 export async function submissionFixture() {
   const root = await mkdtemp(join(tmpdir(), "weekly-submission-"));
   after(() => rm(root, { recursive: true, force: true }));
