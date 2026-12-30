@@ -156,6 +156,15 @@ class Lifecycle(unittest.TestCase):
         self.args.previous_marker=self.selection['previous']
         p.save(self.inputs/'selection.json',self.selection)
 
+    def test_ordinary_update_cannot_add_a_site_code(self):
+        self.prepare_manual_candidate('technical')
+        self.inventory['edge'].append(['img/a/weekly-qq.png',12,OLD])
+        p.save(self.out/'inventory.json',self.inventory)
+        with self.assertRaisesRegex(ValueError,'技术发布不能更改原图'):
+            p.execute(self.args,{})
+        for action in (self.git,self.archive,self.publish,self.next_draft):
+            action.assert_not_called()
+
     def test_edge_technical_updates_both_refs_without_draft_or_aliyun(self):
         self.prepare_manual_candidate('technical')
         report={}

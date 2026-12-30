@@ -1,4 +1,5 @@
 """A reviewed, same-issue code release. No draft ever enters the public tree."""
+from hashlib import sha256
 import importlib
 import os
 import json
@@ -29,6 +30,27 @@ def check_scope(base, commit):
 # never accept a mixed tree. Retire this bridge after both refs advance.
 SITE_BASE = 'e517b342fa7c7a67c6c0fa870207ed28e562ceed'
 SITE_CHANGE = '8b347127f1c930160afdef7e20d681ae2e5bd12d'
+SITE_CODES = ('img/a/weekly-qq.png', 'img/a/weekly-wechat.png')
+
+
+def check_originals(previous, candidate, selection):
+    def originals(inventory):
+        return [(name, size, digest) for name, size, digest in inventory['edge']
+                if name.startswith('img/') and not name.startswith('img/previews/')]
+
+    expected = originals(previous)
+    if selection.get('site_import') is not None:
+        # The already verified projection pins the source blobs and the dev parent.
+        # Compare the emitted bytes too. Both codes must be new and present exactly once.
+        require(selection['mode'] == 'technical' and selection['provider'] == 'edge'
+                and selection['site_import'] == os.environ.get('WEEKLY_SITE_IMPORT') == SITE_CHANGE
+                and selection['base'] == previous['commit'] == SITE_BASE
+                and selection['commit'] == candidate['commit'], '社群图片与批准的技术版本不符')
+        require(not any(name in SITE_CODES for name, _, _ in expected), '已有社群图片不能重复迁移')
+        for name in SITE_CODES:
+            data = subprocess.check_output(['git', 'cat-file', 'blob', SITE_CHANGE + ':public/' + name], cwd=m.ROOT)
+            expected.append((name, len(data), sha256(data).hexdigest()))
+    require(sorted(originals(candidate)) == sorted(expected), '技术发布不能更改原图或加入未审核的图片')
 
 
 def editorial_projection(base, head, commit, site):
@@ -40,7 +62,7 @@ def editorial_projection(base, head, commit, site):
     require(not git('diff', '--name-only', site, head, '--', *paths), '待迁移的站点文件已变化')
     for path in paths:
         if path.startswith('public/'):
-            require(path in ('public/img/a/weekly-qq.png', 'public/img/a/weekly-wechat.png')
+            require(path.removeprefix('public/') in SITE_CODES
                     and git('rev-parse', site + ':' + path) == git('rev-parse', commit + ':src/assets/' + path[7:]),
                     '社群图片须原样迁移到站点资源目录')
         else:

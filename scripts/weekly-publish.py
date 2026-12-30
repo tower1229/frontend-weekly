@@ -253,14 +253,11 @@ def check_weekly_state(selection,refs,*,advanced=False):
     require(refs==expected,'远端分支发生变化，需核对上次发布记录')
 
 
-def check_capacity(folder,previous_path,digest,report,prior_backup):
+def check_capacity(folder,previous_path,digest,report,prior_backup,selection):
     path = folder/'release.zip'
     old, new = read(previous_path), read(folder/'inventory.json')
     if report['mode']=='technical':
-        def originals(inv):
-            return {(n,length,h) for n,length,h in inv['edge']
-                    if n.startswith('img/') and not n.startswith('img/previews/')}
-        require(originals(old)==originals(new),'技术发布不能更改原图或加入新插图')
+        technical.check_originals(old,new,selection)
     if report['provider']=='edge' and report['mode']!='standby':
         continuity(old,new,path.stat().st_size)
         report.update(files=len(new['edge']),zip_bytes=path.stat().st_size)
@@ -376,7 +373,7 @@ def execute(args,report):
     public_hash=direct.digest(marker_path.read_bytes())
     if standby:
         require(live(inventory=read(folder/'inventory.json'))[0]==public_hash,'待机同步候选与当前 Edge 正式版本不符')
-    check_capacity(folder,previous_path,digest,report,previous_backup)
+    check_capacity(folder,previous_path,digest,report,previous_backup,selection)
     report['archive_sha256']=digest
     if args.preflight:
         report.update(status='preflight_ok')
