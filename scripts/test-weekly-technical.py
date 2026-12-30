@@ -107,6 +107,31 @@ class Technical(unittest.TestCase):
         with self.assertRaises(ValueError):
             t.prepare_refs(self.base,dev,self.update)
 
+    def test_explicit_site_import_keeps_later_draft_and_rejects_other_changes(self):
+        self.git('switch','-q','dev')
+        self.save('src/styles.css','body { color: black; }')
+        site=self.commit('site')
+        self.save(DRAFT,'# Newer draft with another submission')
+        head=self.commit('later contribution')
+        with self.assertRaises(ValueError):
+            t.prepare_refs(self.base,head,self.update)
+        with patch.object(t,'SITE_BASE',self.base),patch.object(t,'SITE_CHANGE',site), \
+                patch.dict(os.environ,WEEKLY_SITE_IMPORT=site):
+            merged=t.prepare_refs(self.base,head,self.update)
+            self.assertEqual(merged,t.prepare_refs(self.base,head,self.update))
+            self.assertEqual(self.git('rev-parse',merged+'^1'),head)
+            self.assertEqual(self.git('rev-parse',merged+'^2'),self.update)
+            self.assertEqual(self.git('diff','--name-only',self.update,merged),DRAFT)
+            self.assertEqual(self.git('diff','--name-only',head,merged,'--',DRAFT),'')
+            self.assertEqual(p.remote(),self.refs)
+            self.save('other.py','unapproved')
+            extra=self.commit('extra')
+            with self.assertRaisesRegex(ValueError,'other.py'):
+                t.prepare_refs(self.base,extra,self.update)
+            self.save('src/styles.css','body { color: red; }')
+            with self.assertRaisesRegex(ValueError,'已变化'):
+                t.prepare_refs(self.base,self.commit('changed'),self.update)
+
     def test_remote_schedule_and_target_must_be_frozen(self):
         with self.assertRaises(ValueError):
             t.require_paused('aliyun')

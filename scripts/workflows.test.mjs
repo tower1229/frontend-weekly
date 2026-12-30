@@ -21,6 +21,9 @@ test('两次无签名构建的结果一致才交给定时发刊，手动入口�
     assert(job.steps.some(step => step.run?.includes('weekly-actions.py build')))
     assert.equal(job.steps[0].with['persist-credentials'], false)
   }
+  assert.match(prepare.steps.find(step => step.id === 'build').if, /steps.select.outputs.ready == 'true'/)
+  assert.match(rebuild.if, /needs.prepare.outputs.ready == 'true'/)
+  assert.match(publish.if, /needs.prepare.outputs.ready == 'true'/)
   assert.deepEqual(publish.needs, ['prepare', 'rebuild'])
   for (const condition of ["github.event_name == 'schedule'", 'github.run_attempt == 1',
     "vars.WEEKLY_PUBLISH_ENABLED == 'true'", 'needs.prepare.outputs.proof == needs.rebuild.outputs.proof']) {

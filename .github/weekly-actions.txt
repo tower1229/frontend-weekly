@@ -14,7 +14,8 @@
 常规执行
 
 - 北京时间周一 08:30 计划运行。只有定时事件首次运行、开关开启、日期有效、两次独立重建一致才进入写入作业。延迟跨日、重跑、分支或回执发生变化均停止。
-- dev 对 master 只允许唯一的下一期 Markdown、本期必应封面及本期目录下有引用的插图。按 AGENTS.md 核稿，hold 或内容不够就顺延。
+- dev 对 master 只允许唯一的下一期 Markdown、本期必应封面及本期目录下有引用的插图。从 2027 年第 1 期起，hold 或少于 7 篇去重且有导读的推荐均顺延，不建下期。达标后核验当周必应图。周一选择、独立重建、意图、写入前统一使用 scripts/weekly-policy.json。技术更新和待机追平沿用已发期。
+- 投稿前先更新远端引用，再用 python3 -B scripts/weekly-illustrations.py $(git rev-parse origin/master origin/dev) 检查范围。该命令仅检查本地 Git 对象，失败时列出违规路径。已有技术更新阻断发刊，独立核验过的纯稿件提交仍可继续。
 - 保留 weekly-input、weekly-intent，再普通原子快进 master 和 dev。验证 Edge 的同提交构建和新旧媒体。aliyun 路径另投递一次。按选定目标逐域核对文件、历史链接、年份入口、缺页和浏览器。两域通过后，阿里云确认备份轮换，再仅在 dev 添加下一期空稿。
 - 通过 deploy.yml 按已验收的同一提交生成 Pages 镜像，实际验证子路径和搜索。镜像失败时单独修复镜像。
 

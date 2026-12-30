@@ -31,6 +31,8 @@ def select(*,editorial=True):
     if editorial:
         date=p.today()
         result=m.editorial(issue,date)
+        if result['status']=='ready':
+            m.require_weekly_count(result.get('count'))
         with open(os.environ['GITHUB_OUTPUT'],'a') as out:
             print(f'head={head}',file=out)
             print(f"ready={str(result['status']=='ready' and os.environ['GITHUB_EVENT_NAME']=='schedule').lower()}",file=out)
@@ -114,6 +116,7 @@ def build(folder,*,migrate=None,previous_marker=None,update=None,inventory=None,
     require(type(count) is int and count>=0, '站点正文篇数无效')
     if not (migrate or update):
         media.check_artifact(base,head,issue,folder,root=p.ROOT)
+        m.require_weekly_count(count)
         require(count==selection['count'], '站点正文篇数与核稿不符')
     else:
         selection['count']=count

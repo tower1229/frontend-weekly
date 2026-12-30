@@ -56,7 +56,7 @@ headline: 跨年离线演练
 ![本期示例插图](/img/issues/2027/phase-1/figure.png)
 
 ![外站示例插图](https://example.invalid/notes.png)
-"""
+""" + ''.join(f'\n- [补充选文 {i}](https://example.invalid/read/{i})\n\n> 独立导读。\n' for i in range(4))
 
 
 class Monday(datetime):
@@ -134,7 +134,7 @@ def synchronize_draft(main):
     draft.write_text(fixture.replace('headline:', 'hold: true\nheadline:'))
     assert m.editorial(issue, date, m.ROOT)['status'] == 'deferred'
     draft.write_text(fixture)
-    assert m.editorial(issue, date, m.ROOT)['count'] == 3
+    assert m.editorial(issue, date, m.ROOT)['count'] == 7
     git('add', '--', issue + '.md', 'public/img/bing/20270104.jpg', str(illustration))
     git('commit', '-qm', 'Completed synthetic submission')
     git('push', '-q', 'origin', 'dev')
@@ -222,7 +222,7 @@ def exercise(work, main, previous):
         target, proof = prepare_twice(work, 'next', marker)
         selected = p.read(target/'selection.json')
         commit = selected['commit']
-        assert selected['head'] == head and selected['count'] == 3
+        assert selected['head'] == head and selected['count'] == 7
         assert p.git('rev-parse', commit + '^') == head
         assert p.git('diff', '--name-only', head, commit) == m.REGISTRY
         assert p.remote() == (head, main)

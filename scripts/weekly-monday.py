@@ -16,6 +16,7 @@ import direct
 
 BJT = timezone(timedelta(hours=8))
 REGISTRY = 'content/editions.json'
+MINIMUM = json.loads(Path(__file__).with_name('weekly-policy.json').read_bytes())['minimumRecommendations']
 
 
 def require(ok, reason):
@@ -58,6 +59,11 @@ def clean():
             not git('ls-files','--others','--exclude-standard','--','[0-9][0-9][0-9][0-9]/*.md','src','content','public','astro.config.mjs','package.json','yarn.lock'))
 
 
+def require_weekly_count(count):
+    require(type(MINIMUM) is int and MINIMUM > 0 and type(count) is int and count >= MINIMUM,
+            f'周一发刊至少需要 {MINIMUM} 篇有效推荐')
+
+
 def editorial(issue, date, root=None, output=None):
     args=['node','scripts/check-issue.mjs',issue,'--date',date,'--json']
     if output is not None:
@@ -65,6 +71,8 @@ def editorial(issue, date, root=None, output=None):
     proc=subprocess.run(args,cwd=root or ROOT,capture_output=True,text=True)
     result=json.loads(proc.stdout)
     require(proc.returncode==0 and result.get('status') in ('ready','deferred'),result.get('reason','核稿失败'))
+    if result['status'] == 'ready':
+        require_weekly_count(result.get('count'))
     return result
 
 

@@ -18,11 +18,23 @@ test('历史页尾只保留旧书签，保留加群二维码及其他正文', ()
   const $ = load(issue.html, null, false)
   assert.equal($('#加群交流').text(), '加群交流')
   assert.equal($('img').last().attr('src'), '/img/a/refined-x.jpg')
+  assert.equal(issue.communityInvite, true)
+  assert.equal($('.community-invite img').attr('srcset'), '/img/a/weekly-wechat.png')
   assert.doesNotMatch($.text(), /更新内容请访问|前端周刊/)
   assert.equal($('a[href="https://frontend-weekly.com/"]').length, 0)
   for (const id of ['前端周刊', 'link-5c1a106725bb']) {
     assert.equal($('span#' + id + ':empty').length, 1)
   }
+})
+
+test('同名栏目和其他图片原样保留，不能当成微信邀请', () => {
+  const source = '# 样刊\n\n## 加群交流\n\n添加好友，备注“加群”\n\n![图示](/img/a/other.jpg)'
+  const issue = legacyIssue('test', source)
+  const $ = load(issue.html, null, false)
+  assert(!issue.communityInvite)
+  assert.equal($('.community-invite').length, 0)
+  assert.equal($('img').attr('src'), '/img/a/other.jpg')
+  assert.equal($('img').attr('srcset'), undefined)
 })
 
 test('正文已链接首页时，书签保留在原链接且不重复', () => {

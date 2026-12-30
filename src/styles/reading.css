@@ -455,6 +455,47 @@
   content: none;
 }
 
+.community-invite {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 20px;
+  margin-block-start: 3rem;
+  padding-block-start: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.community-invite > h2 {
+  align-self: end;
+  margin: 0;
+  scroll-margin-top: 4rem;
+  font-size: 1.375rem;
+  color: var(--accent);
+}
+
+.issue-reading .community-invite > p {
+  margin: 0;
+  font: .9375rem/1.7 var(--sans);
+  text-wrap: pretty;
+}
+
+.community-invite > p:last-child {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+  width: 164px;
+}
+
+.community-invite img {
+  outline: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.community-invite button {
+  display: block;
+  cursor: zoom-in;
+}
+
+.community-invite button:hover img { outline-color: var(--accent); }
+
 .reading-end {
   display: grid;
   place-items: center;
@@ -512,6 +553,8 @@
 }
 
 @media (max-width: 760px) {
+  .community-invite { gap: 5px 12px; margin-top: 2.25rem; padding-top: 1.25rem; }
+  .community-invite > p:last-child { width: 123px; }
   .issue-page,
   .issue-page-note { --cover-ratio: 1.65; padding-bottom: 41px; }
   .issue-title { gap: 11px; margin-block: 28px 25px; }
@@ -536,4 +579,9 @@
   .issue-pagination { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .issue-neighbor-next { grid-column: 2; }
   .issue-archive { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
+}
+
+@media (max-width: 319px) {
+  .community-invite { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  .community-invite > p:last-child { grid-area: auto; margin-top: 10px; }
 }

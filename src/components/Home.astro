@@ -2,6 +2,7 @@
 import Cover from './Cover.astro';
 import Icon from './Icon.astro';
 import IssueCard from './IssueCard.astro';
+import sponsor from '../home-sponsor.json';
 import type { Issue } from '../lib/types';
 import '../styles/home.css';
 
@@ -13,6 +14,10 @@ const { issues } = Astro.props;
 const [latest, ...older] = issues;
 const recent = older.slice(0, 6);
 const years = [...new Set(issues.map((issue) => issue.year))];
+const sponsorHref = sponsor.href.trim();
+if (sponsorHref && (!sponsor.title.trim() || URL.parse(sponsorHref)?.protocol !== 'https:')) {
+  throw new Error('首页广告需要标题和有效的 HTTPS 链接。');
+}
 ---
 
 <main id="main-content" tabindex="-1" class="home-page">
@@ -34,6 +39,17 @@ const years = [...new Set(issues.map((issue) => issue.year))];
     </section>
   ) : (
     <h1 class="home-empty">开发者周刊</h1>
+  )}
+
+  {sponsorHref && (
+    <aside class="home-sponsor" aria-label="广告" data-pagefind-ignore>
+      <a href={sponsorHref} target="_blank" rel="sponsored noopener noreferrer">
+        <span class="sponsor-label">广告</span>
+        <strong>{sponsor.title}</strong>
+        {sponsor.description?.trim() && <span class="sponsor-description">{sponsor.description}</span>}
+        <Icon name="external" size={18} />
+      </a>
+    </aside>
   )}
 
   <section class="home-recent" aria-labelledby={recent.length ? 'recent-heading' : undefined}>

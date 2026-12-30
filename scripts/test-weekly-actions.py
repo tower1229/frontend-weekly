@@ -59,6 +59,32 @@ class WeeklyActions(unittest.TestCase):
             with self.assertRaises(ValueError): a.check_inputs(self.base,self.git('rev-parse','HEAD'))
             self.git('switch','-q','--detach',self.head)
 
+    def test_all_unreviewed_paths_reported(self):
+        for name in ('README.md','index.md','extra.py'):
+            (self.root/name).write_text('site')
+        self.git('add','.')
+        self.git('commit','-qm','mixed')
+        with self.assertRaisesRegex(ValueError,'README.md.*extra.py.*index.md'):
+            a.check_inputs(self.base,self.git('rev-parse','HEAD'))
+
+    def test_scheduled_selection_stops_before_build(self):
+        output=self.root/'output'
+        env=dict(GITHUB_SHA=self.base,GITHUB_EVENT_NAME='schedule',GITHUB_OUTPUT=str(output))
+        def checkout(*args):
+            if args==('rev-parse','origin/master') or args==('rev-parse','HEAD'): return self.base
+            if args==('rev-parse','origin/dev'): return self.head
+            if args[0]=='switch': return ''
+            raise AssertionError(args)
+        with patch.dict(os.environ,env),patch.object(a,'git',side_effect=checkout),patch.object(p,'guard'):
+            for count in [0,1,6,7,8]:
+                result={'status':'deferred' if count<7 else 'ready','count':count}
+                with patch.object(p.m,'editorial',return_value=result):
+                    a.select()
+                self.assertIn('ready='+str(count>=7).lower(),output.read_text().splitlines()[-2])
+            with patch.object(p.m,'editorial',return_value={'status':'ready','count':6}), \
+                    self.assertRaisesRegex(ValueError,'至少需要 7'):
+                a.select()
+
     def test_manual_preflight_reads_receiver_with_no_candidate_or_node(self):
         # Deliberately no selection.json, draft checkout, Node build or candidate package.
         self.git('switch','-q','master')

@@ -2,6 +2,8 @@
 import Cover from './Cover.astro';
 import Icon from './Icon.astro';
 import CopyCode from './CopyCode.astro';
+import CommunityDialog from './CommunityDialog.astro';
+import { wechat } from '../lib/community';
 import type { Issue } from '../lib/types';
 import '../styles/reading.css';
 
@@ -31,6 +33,13 @@ const heading = issue.title;
 
   <div class="issue-reading">
     <article class:list={['prose', issue.legacy ? 'legacy-content' : 'edition-content']} set:html={issue.html} />
+    {issue.communityInvite && !issue.legacy && (
+      <section class="community-invite" data-pagefind-ignore>
+        <h2 id="加群交流">{wechat.heading}</h2>
+        <p>{wechat.note}</p>
+        <p><img src={wechat.code} alt="微信加群二维码" width="164" height="164" loading="lazy" /></p>
+      </section>
+    )}
     <div class="reading-end" data-pagefind-ignore><Icon name="spark" size={22} /></div>
     <nav class="issue-pagination" aria-label="相邻期刊" data-pagefind-ignore>
       {previous && (
@@ -50,3 +59,4 @@ const heading = issue.title;
   </div>
   <CopyCode />
 </main>
+{issue.communityInvite && <CommunityDialog id="wechat-code" group={wechat} />}

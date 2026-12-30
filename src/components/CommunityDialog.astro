@@ -1,0 +1,86 @@
+---
+import Logo from './Logo.astro';
+
+interface Props {
+  id: string;
+  group: { title: string; note: string; code: string; original: string };
+}
+
+const { id, group } = Astro.props;
+---
+
+<dialog class="community-dialog" id={id} aria-label={group.title} data-pagefind-ignore>
+  <div class="code-sheet">
+    <form method="dialog">
+      <strong><Logo />{group.title}</strong>
+      <button>关闭</button>
+    </form>
+    <img src={group.code} alt={group.title + '二维码'} width="260" height="260" loading="lazy" />
+    <p>{group.note}</p>
+    <a href={group.original}>查看原图</a>
+  </div>
+</dialog>
+
+<script>
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>('.community-dialog')) {
+    if (typeof dialog.showModal !== 'function') continue;
+
+    const link = document.querySelector<HTMLAnchorElement>(`a[aria-controls="${dialog.id}"]`);
+    if (link) {
+      link.setAttribute('aria-haspopup', 'dialog');
+      link.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        dialog.showModal();
+      });
+    } else {
+      const image = document.querySelector<HTMLImageElement>('.community-invite img');
+      if (!image) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.title = '放大' + image.alt;
+      button.setAttribute('aria-label', button.title);
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.setAttribute('aria-controls', dialog.id);
+      image.before(button);
+      button.append(image);
+      button.addEventListener('click', () => dialog.showModal());
+    }
+
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) dialog.close();
+    });
+  }
+</script>
+
+<style>
+  :global(html:has(.community-dialog[open])) { overflow: hidden; }
+
+  .community-dialog {
+    width: min(332px, 92vw);
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    color: var(--ink);
+    background: var(--sheet);
+  }
+
+  .community-dialog::backdrop { background: rgb(18 16 13 / 54%); }
+  .code-sheet { padding: 8px min(7vw, 28px) 12px; text-align: center; }
+  form, strong { display: flex; align-items: center; gap: 8px; }
+  form { flex-wrap: wrap; justify-content: space-between; padding-block: 4px 12px; }
+  strong { font: 700 1.25rem/1.4 var(--serif); }
+  strong :global(svg) { width: 19px; height: 22px; }
+  img { margin: auto; outline: 1px solid var(--line); }
+  p { margin-top: 14px; }
+  a, button {
+    display: inline-grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: .875rem;
+    color: var(--muted);
+  }
+  a { text-decoration: underline; text-underline-offset: .2em; }
+  :is(a, button):hover { color: var(--accent); }
+</style>
